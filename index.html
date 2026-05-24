@@ -1,0 +1,2013 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MT5 取引履歴アナライザー</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{
+  --bg:#0d1117; --panel:#161b22; --panel2:#1c2330; --line:#2a323d;
+  --gold:#d4af37; --gold-dim:#9a7d28; --ink:#e6edf3; --mute:#8b97a6;
+  --green:#3fb950; --red:#f0556a; --blue:#58a6ff;
+}
+/* ライトテーマ（ベージュ基調・目に優しい配色） */
+body.light{
+  --bg:#f0ead9;        /* 生成りベージュ */
+  --panel:#faf6ec;     /* やや明るいカード */
+  --panel2:#ece4d2;    /* 入力欄など一段沈めた面 */
+  --line:#d8cdb4;      /* 罫線 */
+  --gold:#a07d1e;      /* 落ち着いた金（白背景でも読める） */
+  --gold-dim:#b89a4a;
+  --ink:#3a3326;       /* 文字（真っ黒でなく濃いセピア） */
+  --mute:#8a7f68;      /* 補助文字 */
+  --green:#3a8a3f;     /* 利益（明背景向けに少し濃く） */
+  --red:#c0392b;       /* 損失 */
+  --blue:#3a6ea5;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:var(--bg);color:var(--ink);
+  font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif;
+  -webkit-font-smoothing:antialiased;line-height:1.5;
+  background-image:radial-gradient(circle at 15% 0%,rgba(212,175,55,.06),transparent 45%),
+                   radial-gradient(circle at 85% 100%,rgba(88,166,255,.05),transparent 45%);
+  min-height:100vh;
+  transition:background-color .2s,color .2s;
+}
+body.light{
+  background-image:radial-gradient(circle at 15% 0%,rgba(160,125,30,.07),transparent 45%),
+                   radial-gradient(circle at 85% 100%,rgba(58,110,165,.06),transparent 45%);
+}
+/* テーマ切替ボタン */
+.themebtn{background:var(--panel2);border:1px solid var(--line);color:var(--ink);
+  padding:6px 12px;border-radius:8px;cursor:pointer;font-size:.78rem;
+  font-family:inherit;transition:.15s}
+.themebtn:hover{border-color:var(--gold);color:var(--gold)}
+.wrap{max-width:1180px;margin:0 auto;padding:28px 20px 80px}
+header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;
+  border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:26px}
+h1{font-size:1.5rem;font-weight:700;letter-spacing:.02em}
+h1 .mark{color:var(--gold)}
+.sub{color:var(--mute);font-size:.82rem}
+.mono{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+
+/* drop zone */
+.drop{
+  display:block;
+  border:1.5px dashed var(--gold-dim);border-radius:14px;
+  padding:46px 24px;text-align:center;cursor:pointer;
+  background:linear-gradient(180deg,rgba(212,175,55,.04),transparent);
+  transition:.18s;
+}
+.drop:hover,.drop.over{border-color:var(--gold);background:rgba(212,175,55,.07)}
+.drop .big{font-size:1.05rem;font-weight:600;margin-bottom:6px}
+.drop .small{color:var(--mute);font-size:.82rem}
+.drop .ic{font-size:2.2rem;margin-bottom:10px;opacity:.7}
+input[type=file]{display:none}
+
+.note{margin-top:14px;color:var(--mute);font-size:.78rem;line-height:1.7}
+.note code{background:var(--panel2);padding:1px 6px;border-radius:4px;color:var(--gold)}
+
+.err{margin-top:16px;background:rgba(240,85,106,.1);border:1px solid var(--red);
+  color:#ffb3bd;padding:12px 14px;border-radius:8px;font-size:.85rem}
+
+/* dashboard */
+#dash{display:none}
+.acct{display:flex;gap:18px;flex-wrap:wrap;align-items:center;
+  background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  padding:14px 18px;margin-bottom:22px;font-size:.84rem}
+.acct b{color:var(--gold)}
+.acct .reset{margin-left:auto;background:none;border:1px solid var(--line);
+  color:var(--mute);padding:6px 14px;border-radius:7px;cursor:pointer;font-size:.78rem}
+.acct .reset:hover{border-color:var(--gold);color:var(--gold)}
+
+.period{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  padding:12px 18px;margin-bottom:22px;font-size:.82rem}
+.prow{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.prow+.prow{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.period .plabel{color:var(--gold);font-weight:600}
+.period .ptilde{color:var(--mute)}
+.dinput{background:var(--panel2);color:var(--ink);border:1px solid var(--line);
+  border-radius:7px;padding:5px 8px;font-size:.8rem;font-family:inherit;color-scheme:dark}
+.dinput:focus{outline:none;border-color:var(--gold)}
+.pbtn{background:none;border:1px solid var(--line);color:var(--mute);
+  padding:5px 12px;border-radius:7px;cursor:pointer;font-size:.78rem;transition:.15s}
+.pbtn:hover{border-color:var(--gold);color:var(--gold)}
+.pbtn.active{background:rgba(212,175,55,.14);border-color:var(--gold);color:var(--gold)}
+.pnav{background:var(--panel2);border:1px solid var(--line);color:var(--ink);
+  padding:5px 14px;border-radius:7px;cursor:pointer;font-size:.8rem;transition:.15s}
+.pnav:hover:not(:disabled){border-color:var(--gold);color:var(--gold)}
+.pnav:disabled{opacity:.35;cursor:not-allowed}
+#navSelect{min-width:180px}
+.pinfo{color:var(--mute);margin-left:auto;font-size:.78rem}
+
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:14px;margin-bottom:26px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  padding:16px 18px;position:relative;overflow:hidden}
+.kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--gold)}
+.kpi.pos::before{background:var(--green)} .kpi.neg::before{background:var(--red)}
+.kpi .lbl{color:var(--mute);font-size:.72rem;letter-spacing:.04em;text-transform:uppercase}
+.kpi .val{font-size:1.5rem;font-weight:700;margin-top:5px}
+.kpi .val.g{color:var(--green)} .kpi .val.r{color:var(--red)}
+.kpi .ex{color:var(--mute);font-size:.72rem;margin-top:3px}
+
+/* カードはflex折り返しで2カラム配置。card-wideは横幅いっぱい */
+#cardHost{display:flex;flex-wrap:wrap;gap:22px;align-items:stretch}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  padding:18px 22px 20px;
+  width:calc(50% - 11px);
+  display:flex;flex-direction:column}
+.card.card-wide{width:100%}
+@media(max-width:760px){
+  #cardHost{gap:16px}
+  .card,.card.card-wide{width:100%}
+}
+.card h2{font-size:1rem;font-weight:600;margin:0 0 16px;
+  display:flex;align-items:center;gap:8px}
+.card h2::before{content:"";width:8px;height:8px;background:var(--gold);
+  border-radius:2px;transform:rotate(45deg);flex:none}
+
+table{width:100%;border-collapse:collapse;font-size:.83rem}
+th,td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line)}
+th{color:var(--mute);font-weight:500;font-size:.72rem;text-transform:uppercase;
+  letter-spacing:.03em;cursor:pointer;user-select:none}
+th:first-child,td:first-child{text-align:left}
+th:hover{color:var(--gold)}
+tbody tr:hover{background:rgba(212,175,55,.04)}
+td.p{color:var(--green)} td.l{color:var(--red)}
+.bar{display:inline-block;height:9px;border-radius:2px;vertical-align:middle}
+
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+@media(max-width:760px){.grid2{grid-template-columns:1fr}}
+
+.chartwrap{position:relative;overflow-x:auto;overflow-y:hidden}
+svg{display:block;width:100%}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:.76rem;color:var(--mute);margin-top:10px}
+.legend span{display:flex;align-items:center;gap:6px}
+.dot{width:10px;height:10px;border-radius:50%}
+
+.empty{color:var(--mute);font-size:.85rem;padding:10px 0}
+.tag{display:inline-block;padding:2px 8px;border-radius:5px;font-size:.72rem;font-weight:600}
+.tag.win{background:rgba(63,185,80,.15);color:var(--green)}
+.tag.loss{background:rgba(240,85,106,.15);color:var(--red)}
+
+/* 収益カレンダー */
+.calnav{display:flex;align-items:center;justify-content:center;gap:16px;margin-bottom:14px}
+.caltitle{font-size:1rem;font-weight:600;color:var(--gold);min-width:130px;text-align:center}
+.calwrap{max-width:640px;margin:0 auto}
+/* 月間サマリーバー */
+.calsum{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;
+  background:var(--panel2);border:1px solid var(--line);border-radius:8px;
+  padding:11px 15px;margin-bottom:12px}
+.cs-item{display:flex;flex-direction:column;gap:1px}
+.cs-lbl{font-size:.64rem;color:var(--mute)}
+.cs-val{font-size:.92rem;font-weight:700;font-variant-numeric:tabular-nums}
+.cs-main .cs-val{font-size:1.15rem}
+.cs-main{padding-right:14px;margin-right:2px;border-right:1px solid var(--line)}
+.cs-empty{font-size:.82rem;color:var(--mute)}
+@media(max-width:600px){
+  .calsum{gap:7px 14px;padding:10px 12px}
+  .cs-main .cs-val{font-size:1.02rem}
+  .cs-val{font-size:.84rem}
+}
+.calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.caldow{text-align:center;font-size:.7rem;color:var(--mute);padding:2px 0;
+  font-weight:600;min-width:0;overflow:hidden}
+.caldow.sun{color:var(--red)} .caldow.sat{color:var(--blue)}
+.calcell{height:52px;min-width:0;border:1px solid var(--line);border-radius:6px;
+  padding:3px 5px;display:flex;flex-direction:column;background:var(--panel2);
+  transition:.12s;overflow:hidden}
+.calcell.empty-day{background:transparent;border-color:transparent}
+.calcell.has{cursor:pointer}
+.calcell.has:hover{border-color:var(--gold);transform:translateY(-1px)}
+.calcell.sel{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}
+.calcell .cd{font-size:.68rem;color:var(--mute);line-height:1.15}
+.calcell .cp{font-size:.76rem;font-weight:700;margin-top:auto;font-variant-numeric:tabular-nums;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.calcell .cn{font-size:.6rem;color:var(--mute);line-height:1.15}
+.calcell.win{background:rgba(63,185,80,.12)} .calcell.win .cp{color:var(--green)}
+.calcell.loss{background:rgba(240,85,106,.12)} .calcell.loss .cp{color:var(--red)}
+@media(max-width:560px){.calcell{height:46px;padding:2px 3px}
+  .calcell .cp{font-size:.68rem} .calcell .cd{font-size:.62rem}
+  .calcell .cn{display:none}}
+.caldetail{margin-top:14px}
+.caldetail table{width:100%;border-collapse:collapse;font-size:.8rem}
+.caldetail th,.caldetail td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}
+.caldetail th:first-child,.caldetail td:first-child{text-align:left}
+.caldetail th{color:var(--mute);font-size:.7rem}
+
+/* ヒートマップ */
+.hmwrap{overflow-x:auto;padding-bottom:6px}
+.hmgrid{display:flex;gap:3px;min-width:max-content}
+.hmcol{display:flex;flex-direction:column;gap:3px}
+.hmcell{width:14px;height:14px;border-radius:3px;background:var(--panel2);
+  border:1px solid var(--line)}
+.hmcell.has{cursor:pointer}
+.hmcell.has:hover{outline:1.5px solid var(--gold)}
+.hmmonths{display:flex;gap:3px;min-width:max-content;margin-bottom:5px;
+  font-size:.66rem;color:var(--mute)}
+.hmlegend{display:flex;align-items:center;gap:6px;font-size:.72rem;
+  color:var(--mute);margin-top:10px;flex-wrap:wrap}
+.hmlegend .hmcell{cursor:default}
+footer{text-align:center;color:var(--mute);font-size:.74rem;margin-top:40px}
+
+/* 曜日×時間ヒートマップ */
+.dhtable{border-collapse:separate;border-spacing:3px;width:100%;min-width:560px}
+.dhtable th{color:var(--mute);font-size:.68rem;font-weight:500;padding:2px;text-align:center}
+.dhday{color:var(--mute);font-size:.74rem;font-weight:600;text-align:center;
+  padding:2px 6px;white-space:nowrap}
+.dhday.sun{color:var(--red)} .dhday.sat{color:var(--blue)}
+.dhcell{position:relative;text-align:center;border-radius:5px;
+  font-size:.7rem;font-variant-numeric:tabular-nums;height:42px;
+  border:1px solid var(--line);min-width:54px}
+.dhcell .dhn{position:absolute;right:3px;bottom:1px;font-size:.56rem;opacity:.7}
+.dhcell.dh-strong{font-weight:600;
+  text-shadow:0 1px 2px rgba(0,0,0,.6),0 0 2px rgba(0,0,0,.5)}
+
+/* ===== スマートフォン最適化 ===== */
+@media(max-width:600px){
+  .wrap{padding:18px 12px 60px}
+  h1{font-size:1.2rem}
+  header{gap:8px;padding-bottom:14px;margin-bottom:18px}
+  .sub{font-size:.74rem}
+
+  /* カード余白を圧縮 */
+  .card{padding:14px 14px 16px;border-radius:10px}
+  .card h2{font-size:.92rem;margin-bottom:12px}
+
+  /* KPIカード: 2列固定で詰まりを防ぐ */
+  .kpis{grid-template-columns:1fr 1fr;gap:9px}
+  .kpi{padding:12px 12px}
+  .kpi .lbl{font-size:.66rem}
+  .kpi .val{font-size:1.2rem}
+  .kpi .ex{font-size:.66rem}
+
+  /* 期間バー: ボタンを押しやすく */
+  .period{padding:10px 12px}
+  .prow{gap:7px}
+  .pbtn,.pnav{padding:7px 12px;font-size:.78rem}
+  .pinfo{margin-left:0;width:100%;order:99}  /* 情報は折り返して下段へ */
+  #navSelect{flex:1;min-width:0}
+
+  /* SVGグラフ: 潰さず横スクロール。最小幅を確保 */
+  .chartwrap svg{min-width:560px}
+  #streak svg,#byDay svg,#byHour svg{min-width:480px}
+  #card-streak,#card-byDay,#card-byHour,#card-dist{
+    overflow-x:auto;-webkit-overflow-scrolling:touch}
+
+  /* テーブルは横スクロール、文字は読める下限に */
+  table{font-size:.78rem}
+  th,td{padding:7px 7px}
+  .caldetail table{font-size:.76rem}
+
+  /* 取引一覧テーブルを横スクロール可能に */
+  #trades{ -webkit-overflow-scrolling:touch }
+  #trades table{min-width:560px}
+
+  /* カレンダー */
+  .caltitle{font-size:.92rem;min-width:96px}
+  .caldow{font-size:.64rem}
+
+  /* 凡例の文字 */
+  .legend{font-size:.72rem;gap:10px}
+
+  /* 曜日×時間ヒートマップは元々横スクロール対応 */
+  .dhtable{border-spacing:2px}
+  .dhcell{min-width:46px;height:38px;font-size:.64rem}
+
+  /* アカウント情報バー */
+  .acct{padding:12px 14px;font-size:.78rem;gap:10px}
+  .acct .reset{margin-left:0}
+}
+
+/* 横長グラフにスクロール可能を示すヒント */
+@media(max-width:600px){
+  .chartwrap::-webkit-scrollbar,#trades::-webkit-scrollbar{height:5px}
+  .chartwrap::-webkit-scrollbar-thumb,#trades::-webkit-scrollbar-thumb{
+    background:var(--line);border-radius:3px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>MT5 <span class="mark">取引履歴</span> アナライザー</h1>
+  <span class="sub">ブラウザ内で完結 ・ データは送信されません</span>
+  <button class="themebtn" id="themeToggle" style="margin-left:auto">☀ ライト</button>
+</header>
+
+<!-- UPLOAD -->
+<div id="upload">
+  <label class="drop" id="drop">
+    <div class="ic">📊</div>
+    <div class="big">MT5レポートをドロップ or クリックして選択</div>
+    <div class="small">HTML / XLSX / CSV 形式に対応</div>
+    <input type="file" id="file" accept=".html,.htm,.xlsx,.xls,.csv">
+  </label>
+  <div class="note">
+    MT5で <code>ツールボックス → 履歴</code> を右クリック →
+    <code>レポート</code>（HTML / XLSX）または <code>CSVとして保存</code> でエクスポートしたファイルを読み込みます。<br>
+    決済済みポジション（Deals/Positions）の損益を集計します。
+  </div>
+  <div class="err" id="err" style="display:none"></div>
+</div>
+
+<!-- DASHBOARD -->
+<div id="dash">
+  <div class="acct" id="acct"></div>
+  <div class="period" id="period">
+    <div class="prow">
+      <span class="plabel">表示単位</span>
+      <button class="pbtn unit active" data-unit="all">全期間</button>
+      <button class="pbtn unit" data-unit="month">月ごと</button>
+      <button class="pbtn unit" data-unit="week">週ごと</button>
+      <button class="pbtn unit" data-unit="custom">期間指定</button>
+      <span class="pinfo" id="pinfo"></span>
+    </div>
+    <div class="prow" id="navRow" style="display:none">
+      <button class="pnav" id="navPrev">‹ 前</button>
+      <select class="dinput" id="navSelect"></select>
+      <button class="pnav" id="navNext">次 ›</button>
+      <button class="pbtn" id="navLatest">最新へ</button>
+    </div>
+    <div class="prow" id="customRow" style="display:none">
+      <input type="date" id="dFrom" class="dinput">
+      <span class="ptilde">〜</span>
+      <input type="date" id="dTo" class="dinput">
+      <button class="pbtn" id="customApply">適用</button>
+    </div>
+  </div>
+  <div class="kpis" id="kpis"></div>
+
+  <div id="cardHost">
+  <div class="card card-wide" id="card-equity" data-card="equity">
+    <h2>資産推移（累積損益）</h2>
+          <div class="chartwrap" id="equity"></div>
+    </div>
+<div class="card card-wide" id="card-byMonth" data-card="byMonth">
+    <h2>月別 損益</h2>
+          <div class="chartwrap" id="byMonth"></div>
+    </div>
+<div class="card card-wide" id="card-calendar" data-card="calendar">
+    <h2>収益カレンダー</h2>
+          <div style="font-size:.76rem;color:var(--mute);margin:-4px 0 10px">
+        日付の区切りはサーバー時刻の0:00〜23:59。時刻は日本時間（JST）で、サーバー日をまたぐと25:00のように表記します。
+      </div>
+      <div class="calnav">
+        <button class="pnav" id="calPrev">‹</button>
+        <span id="calTitle" class="caltitle"></span>
+        <button class="pnav" id="calNext">›</button>
+      </div>
+      <div id="calendar"></div>
+      <div id="calDetail" class="caldetail"></div>
+    </div>
+<div class="card card-wide" id="card-heatmap" data-card="heatmap">
+    <h2>収益ヒートマップ</h2>
+          <div id="heatmap"></div>
+    </div>
+<div class="card" id="card-bySymbol" data-card="bySymbol">
+    <h2>通貨ペア別 成績</h2>
+          <div id="bySymbol"></div>
+    </div>
+<div class="card" id="card-byDay" data-card="byDay">
+    <h2>曜日別 損益</h2>
+          <div id="byDay"></div>
+    </div>
+<div class="card" id="card-dist" data-card="dist">
+    <h2>勝ち負け分布</h2>
+          <div id="dist"></div>
+    </div>
+<div class="card" id="card-holdTime" data-card="holdTime">
+    <h2>保有時間分析</h2>
+          <div id="holdTime"></div>
+    </div>
+<div class="card card-wide" id="card-byHour" data-card="byHour">
+    <h2>時間帯別 損益（日本時間 JST）</h2>
+          <div style="margin:-6px 0 14px;font-size:.78rem;color:var(--mute)">
+        ブローカーのサーバー時刻：
+        <select id="srvTz" style="background:var(--panel2);color:var(--ink);
+          border:1px solid var(--line);border-radius:6px;padding:3px 6px;font-size:.78rem">
+          <option value="3" selected>GMT+3（Vantage 夏時間 / 3〜10月）</option>
+          <option value="2">GMT+2（Vantage 冬時間 / 11〜3月）</option>
+          <option value="0">GMT+0</option>
+          <option value="9">GMT+9（変換なし＝JST）</option>
+        </select>
+        <span id="tzNote"></span>
+      </div>
+      <div id="byHour"></div>
+    </div>
+<div class="card card-wide" id="card-streak" data-card="streak">
+    <h2>連敗時の挙動</h2>
+          <div id="streak"></div>
+    </div>
+<div class="card card-wide" id="card-dowHour" data-card="dowHour">
+    <h2>曜日 × 時間帯 ヒートマップ（日本時間 JST）</h2>
+          <div id="dowHour"></div>
+    </div>
+<div class="card card-wide" id="card-trades" data-card="trades">
+    <h2>取引一覧</h2>
+          <div style="font-size:.76rem;color:var(--mute);margin:-4px 0 10px">
+        日付はサーバー時刻基準、時刻は日本時間（JST）。サーバー日をまたぐ取引は25:00のように表記します。
+      </div>
+      <div style="overflow-x:auto" id="trades"></div>
+    </div>
+  </div>
+</div>
+
+<footer>MT5 Trade Analyzer ・ すべての処理はブラウザ内で実行されます</footer>
+</div>
+
+<script>
+"use strict";
+
+/* ============ 状態 ============ */
+let ALL_TRADES = []; // パース直後の全取引（不変）
+let TRADES = [];     // 期間フィルタ適用後の取引（各render関数が参照）
+let ACCOUNT = {};
+let FILTER = {from:null, to:null}; // 期間フィルタ（決済日時basis）
+// 期間UI状態: unit='all'|'month'|'week'|'custom', idx=月/週リストのインデックス
+let PERIOD = {unit:'all', idx:0, months:[], weeks:[]};
+
+/* ============ ファイル読み込み ============ */
+const $ = s => document.querySelector(s);
+const drop = $('#drop'), fileInput = $('#file'), errBox = $('#err');
+
+/* ===== テーマ切替（ライト/ダーク） ===== */
+const THEME_STORE='mt5theme_v1';
+function applyTheme(light){
+  document.body.classList.toggle('light',light);
+  const btn=$('#themeToggle');
+  if(btn) btn.textContent=light?'🌙 ダーク':'☀ ライト';
+}
+(function initTheme(){
+  let light=false;
+  try{ light=localStorage.getItem(THEME_STORE)==='light'; }catch(e){}
+  applyTheme(light);
+  const btn=$('#themeToggle');
+  if(btn) btn.onclick=()=>{
+    const nowLight=!document.body.classList.contains('light');
+    applyTheme(nowLight);
+    try{ localStorage.setItem(THEME_STORE,nowLight?'light':'dark'); }catch(e){}
+  };
+})();
+
+['dragenter','dragover'].forEach(e=>drop.addEventListener(e,ev=>{
+  ev.preventDefault();drop.classList.add('over');}));
+['dragleave','drop'].forEach(e=>drop.addEventListener(e,ev=>{
+  ev.preventDefault();drop.classList.remove('over');}));
+drop.addEventListener('drop',ev=>{
+  const f=ev.dataTransfer.files[0]; if(f) handleFile(f);
+});
+fileInput.addEventListener('change',ev=>{
+  const f=ev.target.files[0]; if(f) handleFile(f);
+});
+
+function showErr(msg){ errBox.style.display='block'; errBox.textContent='⚠ '+msg; }
+
+function handleFile(file){
+  errBox.style.display='none';
+  const name=file.name.toLowerCase();
+  const reader=new FileReader();
+  reader.onerror=()=>showErr('ファイルの読み込みに失敗しました。');
+  try{
+    if(name.endsWith('.xlsx')||name.endsWith('.xls')){
+      reader.onload=e=>{ try{ parseXlsx(e.target.result); }catch(err){showErr('XLSX解析エラー: '+err.message);} };
+      reader.readAsArrayBuffer(file);
+    }else if(name.endsWith('.csv')){
+      reader.onload=e=>{ try{ parseCsv(e.target.result); }catch(err){showErr('CSV解析エラー: '+err.message);} };
+      reader.readAsText(file,'utf-8');
+    }else{ // html
+      reader.onload=e=>{ try{ parseHtml(e.target.result); }catch(err){showErr('HTML解析エラー: '+err.message);} };
+      reader.readAsText(file,'utf-8');
+    }
+  }catch(err){ showErr(err.message); }
+}
+
+/* ============ 数値ユーティリティ ============ */
+function num(v){
+  if(v==null) return NaN;
+  let s=String(v).replace(/\u00a0/g,' ').trim();
+  if(s==='') return NaN;
+  // 1 234.56 / 1,234.56 / 1.234,56 のような桁区切りに対応
+  s=s.replace(/\s/g,'');
+  const hasComma=s.indexOf(',')>=0, hasDot=s.indexOf('.')>=0;
+  if(hasComma && hasDot){
+    // 最後に現れた区切り記号を小数点とみなす
+    if(s.lastIndexOf(',')>s.lastIndexOf('.')) s=s.replace(/\./g,'').replace(',','.');
+    else s=s.replace(/,/g,'');
+  }else if(hasComma){
+    // カンマのみ: ",ddd" は桁区切り、",dd" は小数点と推定
+    if(/,\d{3}$/.test(s)) s=s.replace(/,/g,'');
+    else s=s.replace(',','.');
+  }
+  const n=parseFloat(s);
+  return isNaN(n)?NaN:n;
+}
+function parseDate(v){
+  if(v instanceof Date) return isNaN(v)?null:v;
+  if(v==null) return null;
+  let s=String(v).replace(/\u00a0/g,' ').replace(/\s+/g,' ').trim();
+  if(s===''||s==='-'||s==='–') return null;
+  // 2024.03.15 14:30:00 / 2024-03-15 14:30 / 2024/03/15 14:30:00
+  let m=s.match(/(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})(?:[ T]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+  if(m){
+    return new Date(+m[1],+m[2]-1,+m[3],+(m[4]||0),+(m[5]||0),+(m[6]||0));
+  }
+  // 日.月.年 形式（15.03.2024 14:30）
+  m=s.match(/(\d{1,2})[.\-/](\d{1,2})[.\-/](\d{4})(?:[ T]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+  if(m){
+    return new Date(+m[3],+m[2]-1,+m[1],+(m[4]||0),+(m[5]||0),+(m[6]||0));
+  }
+  const d=new Date(s);
+  return isNaN(d)?null:d;
+}
+
+/* ============ HTMLレポート解析 ============ */
+function parseHtml(text){
+  const doc=new DOMParser().parseFromString(text,'text/html');
+  const tables=[...doc.querySelectorAll('table')];
+  if(!tables.length) throw new Error('テーブルが見つかりません。MT5のレポートか確認してください。');
+
+  // 全行を収集
+  let rows=[];
+  tables.forEach(t=>{
+    [...t.querySelectorAll('tr')].forEach(tr=>{
+      rows.push([...tr.children].map(td=>td.textContent.replace(/\u00a0/g,' ').trim()));
+    });
+  });
+  ACCOUNT=extractAccount(rows);
+  ALL_TRADES=extractTrades(rows);
+  if(!ALL_TRADES.length) throw new Error('決済済み取引が抽出できませんでした。Positions/Dealsを含むレポートか確認してください。');
+  initDashboard();
+}
+
+/* ============ XLSX解析 ============ */
+function parseXlsx(buf){
+  const wb=XLSX.read(buf,{type:'array',cellDates:true});
+  let rows=[];
+  wb.SheetNames.forEach(sn=>{
+    const sh=wb.Sheets[sn];
+    const arr=XLSX.utils.sheet_to_json(sh,{header:1,raw:false,defval:''});
+    arr.forEach(r=>rows.push(r.map(c=>c==null?'':String(c).trim())));
+  });
+  ACCOUNT=extractAccount(rows);
+  ALL_TRADES=extractTrades(rows);
+  if(!ALL_TRADES.length) throw new Error('決済済み取引が抽出できませんでした。');
+  initDashboard();
+}
+
+/* ============ CSV解析 ============ */
+function parseCsv(text){
+  // 区切り文字を推定
+  const firstLine=text.split(/\r?\n/)[0]||'';
+  const delim=(firstLine.match(/\t/g)||[]).length > (firstLine.match(/,/g)||[]).length ? '\t' : ',';
+  const rows=text.split(/\r?\n/).filter(l=>l.trim()!=='').map(l=>splitCsvLine(l,delim));
+  ACCOUNT=extractAccount(rows);
+  ALL_TRADES=extractTrades(rows);
+  if(!ALL_TRADES.length) throw new Error('決済済み取引が抽出できませんでした。');
+  initDashboard();
+}
+function splitCsvLine(line,delim){
+  const out=[];let cur='',q=false;
+  for(let i=0;i<line.length;i++){
+    const c=line[i];
+    if(c==='"'){ if(q&&line[i+1]==='"'){cur+='"';i++;} else q=!q; }
+    else if(c===delim&&!q){ out.push(cur);cur=''; }
+    else cur+=c;
+  }
+  out.push(cur);
+  return out.map(s=>s.trim());
+}
+
+/* ============ アカウント情報抽出 ============ */
+function extractAccount(rows){
+  const acc={};
+  rows.forEach(r=>{
+    const joined=r.join(' ');
+    for(let i=0;i<r.length;i++){
+      const cell=(r[i]||'').toLowerCase();
+      if(/^(account|口座)/.test(cell)&&r[i+1]&&!acc.account) acc.account=r[i+1];
+      if(/^(name|名前|氏名)/.test(cell)&&r[i+1]&&!acc.name) acc.name=r[i+1];
+      if(/(currency|通貨)/.test(cell)&&r[i+1]&&!acc.currency&&r[i+1].length<=5) acc.currency=r[i+1];
+      if(/(broker|会社|company)/.test(cell)&&r[i+1]&&!acc.broker) acc.broker=r[i+1];
+    }
+  });
+  return acc;
+}
+
+/* ============ 取引抽出（核心ロジック） ============ */
+function extractTrades(rows){
+  // --- まず MT5 Deals レポート形式かを判定 ---
+  // Deals は 1取引が in(エントリー) と out(エグジット) の2行に分かれる
+  const dealTrades=tryExtractDeals(rows);
+  if(dealTrades && dealTrades.length) return dealTrades;
+
+  // ヘッダー行を探す: Symbol/Type/Profit などを含む行
+  const headerKeys=['symbol','type','volume','profit','time','price','銘柄','タイプ','損益'];
+  let headerIdx=-1, header=[];
+  for(let i=0;i<rows.length;i++){
+    const low=rows[i].map(c=>(c||'').toLowerCase());
+    const hits=low.filter(c=>headerKeys.some(k=>c.includes(k))).length;
+    // Profit + Symbol が両方ある行をヘッダーとみなす
+    const hasProfit=low.some(c=>c.includes('profit')||c.includes('損益'));
+    const hasSym=low.some(c=>c.includes('symbol')||c.includes('銘柄'));
+    if(hits>=3 && hasProfit && hasSym){ headerIdx=i; header=low; break; }
+  }
+  if(headerIdx<0){
+    // ヘッダー無し: 列位置推定で試行
+    return extractByHeuristic(rows);
+  }
+
+  // 列インデックス特定
+  const col=(...keys)=>{
+    for(let i=0;i<header.length;i++){
+      if(keys.some(k=>header[i]===k||header[i].includes(k))) return i;
+    }
+    return -1;
+  };
+  const cSym=col('symbol','銘柄');
+  const cType=col('type','タイプ','売買');
+  const cVol=col('volume','数量','ロット');
+  const cProfit=col('profit','損益');
+  const cComm=col('commission','手数料');
+  const cSwap=col('swap','スワップ');
+  // 時刻: Positionsレポートは Open Time / Close Time が並ぶ
+  const timeCols=[];
+  header.forEach((h,i)=>{
+    if(h.includes('time')||h.includes('時間')||h.includes('日時')||
+       h.includes('date')||h.includes('日付')||h.includes('open')||h.includes('close')) timeCols.push(i);
+  });
+  let cOpen=timeCols[0]!=null?timeCols[0]:-1;
+  let cClose=timeCols.length>1?timeCols[timeCols.length-1]:cOpen;
+
+  // 見出しで時刻列が取れない場合、データ行から日付らしき列を自動検出
+  if(cOpen<0 || cClose<0){
+    const sample=rows.slice(headerIdx+1,headerIdx+30);
+    const dateCols=[];
+    const ncol=Math.max(...sample.map(r=>r.length),0);
+    for(let c=0;c<ncol;c++){
+      let hit=0,tot=0;
+      sample.forEach(r=>{
+        const v=r[c]; if(v==null||v==='')return;
+        tot++;
+        if(parseDate(v)) hit++;
+      });
+      if(tot>=3 && hit/tot>=0.6) dateCols.push(c);
+    }
+    if(dateCols.length){
+      if(cOpen<0) cOpen=dateCols[0];
+      cClose=dateCols.length>1?dateCols[dateCols.length-1]:cOpen;
+    }
+  }
+
+  const trades=[];
+  for(let i=headerIdx+1;i<rows.length;i++){
+    const r=rows[i];
+    if(!r||r.length<3) continue;
+    const profit=num(r[cProfit]);
+    if(isNaN(profit)) continue;          // 損益が無い行はスキップ
+    const sym=cSym>=0?(r[cSym]||''):'';
+    if(!sym||/balance|credit|入金|出金|残高/i.test(sym)) {
+      // 残高調整行は除外（ただし損益のみ集計したい場合は別途）
+      if(!sym) continue;
+    }
+    const typeRaw=cType>=0?(r[cType]||'').toLowerCase():'';
+    const type=/buy|買/.test(typeRaw)?'buy':/sell|売/.test(typeRaw)?'sell':typeRaw;
+    if(type!=='buy'&&type!=='sell') continue; // 取引行のみ
+    const comm=cComm>=0?(num(r[cComm])||0):0;
+    const swap=cSwap>=0?(num(r[cSwap])||0):0;
+    trades.push({
+      symbol:sym, type:type,
+      volume:cVol>=0?(num(r[cVol])||0):0,
+      open:cOpen>=0?parseDate(r[cOpen]):null,
+      close:cClose>=0?parseDate(r[cClose]):null,
+      profit:profit, commission:comm, swap:swap,
+      net:profit+comm+swap
+    });
+  }
+  return trades;
+}
+
+/* ヘッダーが特定できない場合のフォールバック */
+function extractByHeuristic(rows){
+  const trades=[];
+  rows.forEach(r=>{
+    if(!r||r.length<6) return;
+    // buy/sell を含むセルを探す
+    let typeI=-1;
+    for(let i=0;i<r.length;i++){
+      if(/^(buy|sell|買|売)/i.test((r[i]||'').trim())){ typeI=i; break; }
+    }
+    if(typeI<0) return;
+    // 数値セルを収集
+    const nums=r.map((c,i)=>({i,v:num(c)})).filter(x=>!isNaN(x.v));
+    if(nums.length<2) return;
+    const profit=nums[nums.length-1].v;   // 末尾の数値を損益と推定
+    const dates=r.map(c=>parseDate(c)).filter(Boolean);
+    const type=/buy|買/i.test(r[typeI])?'buy':'sell';
+    // typeより前のセルをsymbolと推定
+    let sym='';
+    for(let i=typeI-1;i>=0;i--){ if(r[i]&&isNaN(num(r[i]))){ sym=r[i];break; } }
+    trades.push({
+      symbol:sym||'(不明)', type,
+      volume:nums.length>0?nums[0].v:0,
+      open:dates[0]||null, close:dates[dates.length-1]||null,
+      profit, commission:0, swap:0, net:profit
+    });
+  });
+  return trades;
+}
+
+/* ============ MT5 Deals レポート専用パーサー ============ */
+/* 構造: 時間 約定 銘柄 Type(buy/sell) Direction(in/out) Volume Price Order
+        [hidden] Commission Fee Swap Profit Balance Comment
+   1取引が in(エントリー) と out(エグジット) の2行に分かれる。
+   out 行に損益が乗る。in 行と out 行を約定の前後でペアにまとめる。 */
+function tryExtractDeals(rows){
+  // in/out 方向セルを持つ行が複数あるか走査
+  const dirCells=r=>r.findIndex(c=>{
+    const v=(c||'').toString().trim().toLowerCase();
+    return v==='in'||v==='out'||v==='in/out';
+  });
+  let dirCol=-1, sample=[];
+  for(const r of rows){
+    if(!r||r.length<10) continue;
+    const di=dirCells(r);
+    if(di>=0){ if(dirCol<0)dirCol=di; if(di===dirCol) sample.push(r); }
+  }
+  if(dirCol<0 || sample.length<2) return null; // Deals 形式ではない
+
+  // 列レイアウトを推定（dirCol を起点に相対位置で特定）
+  // 標準: 時間=dir-4 約定=dir-3 銘柄=dir-2 type=dir-1 dir volume=dir+1 price=dir+2
+  const cTime=dirCol-4, cSym=dirCol-2, cType=dirCol-1, cVol=dirCol+1;
+  if(cTime<0||cSym<0||cType<0) return null;
+
+  // 損益・手数料・スワップは dir 以降の数値列群から推定。
+  // 標準レイアウトでは ... Order [hidden] Commission Fee Swap Profit Balance
+  // dirCol を基準に末尾側を見る。各行の列数で末尾2つ(Balance,Comment)を除いた手前がProfit
+  function classifyNumCols(r){
+    return r.map((c,i)=>({i,v:num(c)}));
+  }
+  // 代表行から「最終数値列の並び」を特定
+  const ref=sample.find(r=>r.length>=dirCol+6)||sample[0];
+  // Comment(末尾)を除外し、Balance,Profit,Swap,Fee,Commission を後ろから割当
+  let lastIdx=ref.length-1;
+  // 末尾セルが空 or 文字列ならComment列として除外
+  while(lastIdx>dirCol && (ref[lastIdx]==null||ref[lastIdx]===''||isNaN(num(ref[lastIdx])))) lastIdx--;
+  const cBalance=lastIdx;          // 残高
+  const cProfit=lastIdx-1;         // 損益
+  const cSwap=lastIdx-2;           // スワップ
+  const cFee=lastIdx-3;            // 手数料(Fee)
+  const cComm=lastIdx-4;           // Commission
+  if(cProfit<=dirCol) return null;
+
+  // データ行を収集
+  const deals=[];
+  for(const r of rows){
+    if(!r||r.length<dirCol+2) continue;
+    const dir=(r[dirCol]||'').toString().trim().toLowerCase();
+    if(dir!=='in'&&dir!=='out'&&dir!=='in/out') continue;
+    const sym=(r[cSym]||'').trim();
+    if(!sym||/balance|credit|入金|出金|残高/i.test(sym)) continue;
+    const typeRaw=(r[cType]||'').toLowerCase();
+    const type=/buy|買/.test(typeRaw)?'buy':/sell|売/.test(typeRaw)?'sell':'';
+    if(type!=='buy'&&type!=='sell') continue;
+    deals.push({
+      time:parseDate(r[cTime]),
+      symbol:sym, type, dir,
+      volume:cVol>=0?(num(r[cVol])||0):0,
+      profit:num(r[cProfit])||0,
+      commission:(cComm>dirCol?num(r[cComm]):0)||0,
+      fee:(cFee>dirCol?num(r[cFee]):0)||0,
+      swap:(cSwap>dirCol?num(r[cSwap]):0)||0,
+    });
+  }
+  if(!deals.length) return null;
+
+  // in/out をペアに統合。銘柄ごとに時系列で in をスタックし out で取り出す（FIFO）
+  const open={};   // symbol -> in deal の配列
+  const trades=[];
+  deals.forEach(d=>{
+    if(d.dir==='in'){
+      (open[d.symbol]=open[d.symbol]||[]).push(d);
+    }else{ // out または in/out
+      const inDeal=(open[d.symbol]&&open[d.symbol].length)?open[d.symbol].shift():null;
+      const comm=(inDeal?inDeal.commission:0)+d.commission+(inDeal?inDeal.fee:0)+d.fee;
+      const swap=(inDeal?inDeal.swap:0)+d.swap;
+      const profit=d.profit; // 損益は out 行に計上される
+      trades.push({
+        symbol:d.symbol,
+        // ポジション方向はエントリー(in)の売買種別。in が buy なら買いポジション
+        type:inDeal?inDeal.type:(d.type==='buy'?'sell':'buy'),
+        volume:d.volume||(inDeal?inDeal.volume:0),
+        open:inDeal?inDeal.time:null,
+        close:d.time,
+        profit, commission:comm, swap,
+        net:profit+comm+swap
+      });
+    }
+  });
+  // out とペアにならなかった in（保有中ポジション）は集計から除外（決済済みのみ対象）
+  return trades;
+}
+
+/* ============ 集計 ============ */
+function fmt(n,d=2){
+  if(n==null||isNaN(n)) return '–';
+  // 端数がない場合は小数点以下を表示しない（123.00 → 123、123.45 → 123.45）
+  return n.toLocaleString('ja-JP',{minimumFractionDigits:0,maximumFractionDigits:d});
+}
+function ccy(){ return ACCOUNT.currency||''; }
+
+/* サーバー時刻→JSTのシフト量（時間）。JST=GMT+9 */
+function jstShift(){
+  const srvOffset=parseFloat(($('#srvTz')||{}).value||'3');
+  return 9-srvOffset;
+}
+/* 取引のDateをJSTに変換した新しいDateを返す（元のDateは変更しない） */
+function toJst(d){
+  if(!d) return null;
+  const x=new Date(d.getTime());
+  x.setHours(x.getHours()+jstShift());
+  return x;
+}
+
+/* === 表示方針: 日付はサーバー時刻基準、時刻はJST。
+   サーバー日をまたいだJST時刻は 24:xx, 25:xx … と表記する ===
+
+   サーバー時刻 d に対して:
+   - 日付キー   = サーバー時刻基準の年月日
+   - 時刻       = JST時刻。ただしサーバー日付を翌日にまたぐ場合は +24,
+                  前日にまたぐ場合は -24（負時間表記）
+   shift>0（JSTが進む / Vantage夏冬とも該当）が通常。 */
+
+// サーバー時刻基準の日付キー 'YYYY-MM-DD'
+function serverDayKey(d){
+  if(!d) return null;
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+// サーバー時刻dのJST時刻を「サーバー日基準の通算時間」で返す（0〜47 or 負）
+// 例: サーバー20:00, shift+6 → JST2:00 だが返り値は 26（時)、分は別途
+function jstHourOnServerDay(d){
+  if(!d) return null;
+  const jst=toJst(d);
+  // サーバー日とJST日の差（日）。通常 0 or +1、shiftが負なら -1 もありうる
+  const sMid=new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime();
+  const jMid=new Date(jst.getFullYear(),jst.getMonth(),jst.getDate()).getTime();
+  const dayDiff=Math.round((jMid-sMid)/86400000);
+  return {h:jst.getHours()+dayDiff*24, m:jst.getMinutes()};
+}
+// 「YYYY/MM/DD HH:MM」形式。日付=サーバー日、時刻=24時超え表記のJST
+function fmtServerDateTime(d){
+  if(!d) return '–';
+  const hm=jstHourOnServerDay(d);
+  return `${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')} `+
+         `${String(hm.h).padStart(2,'0')}:${String(hm.m).padStart(2,'0')}`;
+}
+// 「HH:MM」だけ（24時超え表記のJST）
+function fmtServerTime(d){
+  if(!d) return '–';
+  const hm=jstHourOnServerDay(d);
+  return `${String(hm.h).padStart(2,'0')}:${String(hm.m).padStart(2,'0')}`;
+}
+
+/* 棒グラフの数値ラベル配置を計算する共通ヘルパー。
+   barY:棒の上端Y, barH:棒の高さ, positive:正の棒か,
+   plotTop/plotBottom:プロット領域の上下端（この外に出さない）
+   返り値: {y, inside} y=テキストのbaseline位置, inside=棒の内側に置いたか */
+function barLabelPos(barY,barH,positive,plotTop,plotBottom){
+  const gap=5, fh=10; // ラベルと棒の隙間, フォント高さ
+  if(positive){
+    // 通常は棒の上。領域上端を超えるなら棒の内側上部に
+    let y=barY-gap;
+    if(y-fh<plotTop) return {y:barY+fh+2, inside:true};
+    return {y, inside:false};
+  }else{
+    // 通常は棒の下。領域下端を超えるなら棒の内側下部に
+    let y=barY+barH+gap+fh-2;
+    if(y>plotBottom) return {y:barY+barH-4, inside:true};
+    return {y, inside:false};
+  }
+}
+
+/* ===== ダッシュボード初期化（ファイル読込直後に1回） ===== */
+function initDashboard(){
+  $('#upload').style.display='none';
+  $('#dash').style.display='block';
+  FILTER={from:null,to:null};
+  PERIOD={unit:'all', idx:0, months:[], weeks:[]};
+  setupPeriodControls();
+  TRADES=ALL_TRADES.slice();
+  render();
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+
+
+/* ===== 期間フィルタUI ===== */
+function toStr(d){
+  return d?`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`:'';
+}
+// 週の月曜0時を返す
+function weekStart(d){
+  const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());
+  const dow=(x.getDay()+6)%7; // 月曜=0
+  x.setDate(x.getDate()-dow);
+  return x;
+}
+
+function setupPeriodControls(){
+  const dates=ALL_TRADES.map(t=>t.close||t.open).filter(Boolean).sort((a,b)=>a-b);
+  // 日付ピッカーの範囲
+  const dFrom=$('#dFrom'), dTo=$('#dTo');
+  if(dates.length){
+    const mn=toStr(dates[0]), mx=toStr(dates[dates.length-1]);
+    dFrom.min=mn; dFrom.max=mx; dTo.min=mn; dTo.max=mx;
+  }
+
+  // 取引のある月リストを生成
+  PERIOD.months=[];
+  if(dates.length){
+    const first=dates[0], last=dates[dates.length-1];
+    let y=first.getFullYear(), m=first.getMonth();
+    while(y<last.getFullYear()||(y===last.getFullYear()&&m<=last.getMonth())){
+      const from=new Date(y,m,1,0,0,0), to=new Date(y,m+1,0,23,59,59);
+      PERIOD.months.push({from,to,label:`${y}年${m+1}月`});
+      m++; if(m>11){m=0;y++;}
+      if(PERIOD.months.length>1200) break;
+    }
+  }
+  // 取引のある週リスト（月曜始まり）を生成
+  PERIOD.weeks=[];
+  if(dates.length){
+    let ws=weekStart(dates[0]);
+    const lastWs=weekStart(dates[dates.length-1]);
+    while(ws<=lastWs){
+      const from=new Date(ws), to=new Date(ws);
+      to.setDate(to.getDate()+6); to.setHours(23,59,59);
+      PERIOD.weeks.push({from,to,
+        label:`${from.getMonth()+1}/${from.getDate()}〜${to.getMonth()+1}/${to.getDate()}（${from.getFullYear()}）`});
+      ws=new Date(ws); ws.setDate(ws.getDate()+7);
+      if(PERIOD.weeks.length>6000) break;
+    }
+  }
+
+  // 単位ボタン
+  $('#period').querySelectorAll('.pbtn.unit').forEach(btn=>{
+    btn.onclick=()=>{
+      $('#period').querySelectorAll('.pbtn.unit').forEach(b=>b.classList.toggle('active',b===btn));
+      PERIOD.unit=btn.dataset.unit;
+      // 月/週は末尾（最新）を初期選択
+      if(PERIOD.unit==='month') PERIOD.idx=Math.max(0,PERIOD.months.length-1);
+      if(PERIOD.unit==='week')  PERIOD.idx=Math.max(0,PERIOD.weeks.length-1);
+      syncPeriodUI();
+      applyFilter();
+    };
+  });
+  // 前後ナビ
+  $('#navPrev').onclick=()=>{ PERIOD.idx=Math.max(0,PERIOD.idx-1); syncPeriodUI(); applyFilter(); };
+  $('#navNext').onclick=()=>{ PERIOD.idx=Math.min(periodList().length-1,PERIOD.idx+1); syncPeriodUI(); applyFilter(); };
+  $('#navLatest').onclick=()=>{ PERIOD.idx=periodList().length-1; syncPeriodUI(); applyFilter(); };
+  $('#navSelect').onchange=e=>{ PERIOD.idx=+e.target.value; syncPeriodUI(); applyFilter(); };
+  // カスタム
+  $('#customApply').onclick=()=>applyFilter();
+  dFrom.onchange=dTo.onchange=()=>applyFilter();
+
+  syncPeriodUI();
+}
+
+// 現在の単位に対応する期間配列
+function periodList(){
+  return PERIOD.unit==='month'?PERIOD.months:PERIOD.unit==='week'?PERIOD.weeks:[];
+}
+
+// UIの表示状態を現在のPERIODに同期
+function syncPeriodUI(){
+  const navRow=$('#navRow'), customRow=$('#customRow');
+  if(PERIOD.unit==='month'||PERIOD.unit==='week'){
+    navRow.style.display='flex'; customRow.style.display='none';
+    const list=periodList();
+    const sel=$('#navSelect');
+    sel.innerHTML=list.map((p,i)=>`<option value="${i}">${p.label}</option>`).join('');
+    sel.value=PERIOD.idx;
+    $('#navPrev').disabled=PERIOD.idx<=0;
+    $('#navNext').disabled=PERIOD.idx>=list.length-1;
+  }else if(PERIOD.unit==='custom'){
+    navRow.style.display='none'; customRow.style.display='flex';
+  }else{ // all
+    navRow.style.display='none'; customRow.style.display='none';
+  }
+}
+
+/* ===== フィルタ適用 → 再描画 ===== */
+function applyFilter(){
+  if(PERIOD.unit==='all'){
+    FILTER.from=null; FILTER.to=null;
+  }else if(PERIOD.unit==='custom'){
+    const fv=$('#dFrom').value, tv=$('#dTo').value;
+    FILTER.from=fv?new Date(fv+'T00:00:00'):null;
+    FILTER.to  =tv?new Date(tv+'T23:59:59'):null;
+  }else{
+    const p=periodList()[PERIOD.idx];
+    FILTER.from=p?p.from:null;
+    FILTER.to  =p?p.to:null;
+  }
+
+  TRADES=ALL_TRADES.filter(t=>{
+    const d=t.close||t.open;
+    if(!d) return (!FILTER.from && !FILTER.to); // 日時不明は期間指定時は除外
+    if(FILTER.from && d<FILTER.from) return false;
+    if(FILTER.to   && d>FILTER.to)   return false;
+    return true;
+  });
+
+  // 期間情報の表示
+  const info=$('#pinfo');
+  if(!FILTER.from && !FILTER.to){
+    info.textContent=`全 ${ALL_TRADES.length} 取引`;
+  }else{
+    const range=`${toStr(FILTER.from)} 〜 ${toStr(FILTER.to)}`;
+    info.textContent=`${range} ・ 該当 ${TRADES.length} / ${ALL_TRADES.length} 取引`;
+  }
+  render();
+}
+
+function render(){
+  renderAccount();
+  renderKpis();
+  renderEquity();
+  renderByMonth();
+  renderCalendar();
+  renderHeatmap();
+  renderBySymbol();
+  renderByDay();
+  renderByHour();
+  renderDist();
+  renderHoldTime();
+  renderStreak();
+  renderDowHour();
+  renderTrades();
+  // サーバー時刻セレクター変更時：JST変換が変わるため全パネルを再描画
+  const tzSel=$('#srvTz');
+  if(tzSel && !tzSel.dataset.bound){
+    tzSel.dataset.bound='1';
+    tzSel.addEventListener('change',render);
+  }
+  // カレンダーの月送りボタン（初回のみバインド）
+  const calPrev=$('#calPrev');
+  if(calPrev && !calPrev.dataset.bound){
+    calPrev.dataset.bound='1';
+    calPrev.onclick=()=>{
+      if(!CAL.ym)return;
+      let[y,m]=CAL.ym; m--; if(m<0){m=11;y--;}
+      CAL.ym=[y,m]; CAL.sel=null; renderCalendar();
+    };
+    $('#calNext').onclick=()=>{
+      if(!CAL.ym)return;
+      let[y,m]=CAL.ym; m++; if(m>11){m=0;y++;}
+      CAL.ym=[y,m]; CAL.sel=null; renderCalendar();
+    };
+  }
+}
+
+function renderAccount(){
+  const a=ACCOUNT;
+  const parts=[];
+  if(a.name) parts.push(`氏名 <b>${esc(a.name)}</b>`);
+  if(a.account) parts.push(`口座 <b>${esc(a.account)}</b>`);
+  if(a.broker) parts.push(`<b>${esc(a.broker)}</b>`);
+  if(a.currency) parts.push(`通貨 <b>${esc(a.currency)}</b>`);
+  parts.push(`総取引数 <b>${ALL_TRADES.length}</b>`);
+  $('#acct').innerHTML=parts.join(' &nbsp;|&nbsp; ')+
+    `<button class="reset" onclick="location.reload()">別のファイルを読み込む</button>`;
+}
+
+function renderKpis(){
+  const wins=TRADES.filter(t=>t.net>0), losses=TRADES.filter(t=>t.net<0);
+  const total=TRADES.reduce((s,t)=>s+t.net,0);
+  const grossWin=wins.reduce((s,t)=>s+t.net,0);
+  const grossLoss=Math.abs(losses.reduce((s,t)=>s+t.net,0));
+  const winRate=TRADES.length?wins.length/TRADES.length*100:0;
+  const pf=grossLoss>0?grossWin/grossLoss:(grossWin>0?Infinity:0);
+  const avgWin=wins.length?grossWin/wins.length:0;
+  const avgLoss=losses.length?grossLoss/losses.length:0;
+  const rr=avgLoss>0?avgWin/avgLoss:0;
+  const best=TRADES.length?Math.max(...TRADES.map(t=>t.net)):0;
+  const worst=TRADES.length?Math.min(...TRADES.map(t=>t.net)):0;
+  const expectancy=TRADES.length?total/TRADES.length:0;
+
+  // 最大ドローダウン（累積損益ベース）
+  let cum=0,peak=0,maxDD=0;
+  sortedByClose().forEach(t=>{ cum+=t.net; peak=Math.max(peak,cum); maxDD=Math.max(maxDD,peak-cum); });
+
+  const k=[
+    {l:'純損益',v:fmt(total),cls:total>=0?'g':'r',box:total>=0?'pos':'neg',ex:ccy()},
+    {l:'勝率',v:fmt(winRate,1)+'%',ex:`${wins.length}勝 / ${losses.length}敗`},
+    {l:'プロフィットファクター',v:pf===Infinity?'∞':fmt(pf,2),cls:pf>=1?'g':'r',ex:pf>=1?'利益>損失':'損失>利益'},
+    {l:'期待値 / 取引',v:fmt(expectancy),cls:expectancy>=0?'g':'r',ex:ccy()+' / 回'},
+    {l:'平均利益',v:fmt(avgWin),cls:'g',ex:ccy()},
+    {l:'平均損失',v:fmt(avgLoss),cls:'r',ex:ccy()},
+    {l:'リスクリワード比',v:rr?'1 : '+fmt(rr,2):'–',ex:'平均利益÷平均損失'},
+    {l:'最大ドローダウン',v:fmt(maxDD),cls:'r',box:'neg',ex:ccy()},
+    {l:'最大利益',v:fmt(best),cls:'g',ex:'単一取引'},
+    {l:'最大損失',v:fmt(worst),cls:'r',ex:'単一取引'},
+  ];
+  $('#kpis').innerHTML=k.map(x=>`
+    <div class="kpi ${x.box||''}">
+      <div class="lbl">${x.l}</div>
+      <div class="val ${x.cls||''}">${x.v}</div>
+      <div class="ex">${x.ex||''}</div>
+    </div>`).join('');
+}
+
+function sortedByClose(){
+  return [...TRADES].sort((a,b)=>{
+    const ta=a.close?a.close.getTime():0, tb=b.close?b.close.getTime():0;
+    return ta-tb;
+  });
+}
+
+/* ===== 資産推移チャート ===== */
+function renderEquity(){
+  const data=sortedByClose();
+  let cum=0;
+  const pts=data.map((t,i)=>{ cum+=t.net; return {x:i,y:cum,t}; });
+  if(!pts.length){ $('#equity').innerHTML='<div class="empty">データなし</div>'; return; }
+
+  const W=1000,H=300,pad={l:64,r:16,t:16,b:42};
+  const ys=pts.map(p=>p.y).concat([0]);
+  let min=Math.min(...ys),max=Math.max(...ys);
+  if(min===max){min-=1;max+=1;}
+  const sx=i=>pad.l+(W-pad.l-pad.r)*(pts.length>1?i/(pts.length-1):0.5);
+  const sy=v=>pad.t+(H-pad.t-pad.b)*(1-(v-min)/(max-min));
+
+  let line=pts.map((p,i)=>(i?'L':'M')+sx(p.x).toFixed(1)+' '+sy(p.y).toFixed(1)).join(' ');
+  const zeroY=sy(0);
+  const area=`M${sx(0)} ${zeroY} `+pts.map(p=>'L'+sx(p.x).toFixed(1)+' '+sy(p.y).toFixed(1)).join(' ')+
+    ` L${sx(pts.length-1)} ${zeroY} Z`;
+  const last=pts[pts.length-1].y;
+  const stroke=last>=0?'var(--green)':'var(--red)';
+
+  // Y軸グリッド
+  let grid='';
+  for(let g=0;g<=4;g++){
+    const v=min+(max-min)*g/4, y=sy(v);
+    grid+=`<line x1="${pad.l}" y1="${y}" x2="${W-pad.r}" y2="${y}" stroke="var(--line)" stroke-width="1"/>`;
+    grid+=`<text x="${pad.l-8}" y="${y+4}" text-anchor="end" fill="var(--mute)" font-size="11">${fmt(v,0)}</text>`;
+  }
+
+  // X軸：月の境目を検出して日付ラベル＋縦ガイド線
+  let xaxis='';
+  let prevYM='';
+  const monthMarks=[];
+  pts.forEach((p,i)=>{
+    const d=p.t.close||p.t.open;
+    if(!d) return;
+    const ym=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+    if(ym!==prevYM){ monthMarks.push({i,d,ym,first:prevYM===''}); prevYM=ym; }
+  });
+  // ラベルが密集しすぎる場合は間引く
+  const step=Math.ceil(monthMarks.length/12);
+  monthMarks.forEach((m,idx)=>{
+    if(idx%step!==0 && idx!==monthMarks.length-1) return;
+    const x=sx(m.i);
+    xaxis+=`<line x1="${x}" y1="${pad.t}" x2="${x}" y2="${H-pad.b}" stroke="var(--line)" stroke-width="1" stroke-dasharray="2 3"/>`;
+    const lbl=`${m.d.getFullYear()}/${String(m.d.getMonth()+1).padStart(2,'0')}`;
+    xaxis+=`<text x="${x}" y="${H-pad.b+16}" text-anchor="middle" fill="var(--mute)" font-size="11">${lbl}</text>`;
+  });
+  // 始点・終点の日付
+  const fd=pts[0].t.close||pts[0].t.open;
+  const ld=pts[pts.length-1].t.close||pts[pts.length-1].t.open;
+  const dstr=d=>d?`${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}`:'';
+  const period=(fd&&ld)?`${dstr(fd)} 〜 ${dstr(ld)}`:'';
+
+  $('#equity').innerHTML=`
+  <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="height:300px">
+    ${grid}
+    ${xaxis}
+    <line x1="${pad.l}" y1="${zeroY}" x2="${W-pad.r}" y2="${zeroY}" stroke="var(--gold-dim)" stroke-width="1" stroke-dasharray="4 4"/>
+    <defs><linearGradient id="eg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="${stroke}" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="${stroke}" stop-opacity="0"/>
+    </linearGradient></defs>
+    <path d="${area}" fill="url(#eg)"/>
+    <path d="${line}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="${sx(pts.length-1)}" cy="${sy(last)}" r="4" fill="${stroke}"/>
+  </svg>
+  <div class="legend">
+    <span><span class="dot" style="background:${stroke}"></span>
+    累積純損益（取引${pts.length}回・最終 ${fmt(last)} ${ccy()}）</span>
+    ${period?`<span>期間 ${period}</span>`:''}
+  </div>`;
+}
+
+/* ===== 月別損益 ===== */
+function renderByMonth(){
+  const map={}; // 'YYYY-MM' -> {net,n,w}
+  TRADES.forEach(t=>{
+    const d=t.close||t.open; if(!d)return;
+    const key=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+    if(!map[key]) map[key]={net:0,n:0,w:0};
+    map[key].net+=t.net; map[key].n++; if(t.net>0)map[key].w++;
+  });
+  const keys=Object.keys(map).sort();
+  if(!keys.length){ $('#byMonth').innerHTML='<div class="empty">日時データなし</div>'; return; }
+
+  // 取引が無い月も連続して埋める
+  const [fy,fm]=keys[0].split('-').map(Number);
+  const [ly,lm]=keys[keys.length-1].split('-').map(Number);
+  const months=[];
+  let y=fy,m=fm;
+  while(y<ly||(y===ly&&m<=lm)){
+    const k=y+'-'+String(m).padStart(2,'0');
+    months.push({k,...(map[k]||{net:0,n:0,w:0})});
+    m++; if(m>12){m=1;y++;}
+    if(months.length>600) break;
+  }
+
+  const W=1000,H=300,pad={l:64,r:16,t:20,b:46};
+  const maxAbs=Math.max(...months.map(b=>Math.abs(b.net)),1);
+  const innerH=H-pad.t-pad.b, mid=pad.t+innerH/2;
+  const slot=(W-pad.l-pad.r)/months.length;
+  const bw=Math.min(slot*0.66,46);
+
+  // Y軸グリッド
+  let grid='';
+  for(let g=-2;g<=2;g++){
+    const v=maxAbs*g/2, y=mid-(v/maxAbs)*(innerH/2);
+    grid+=`<line x1="${pad.l}" y1="${y}" x2="${W-pad.r}" y2="${y}" stroke="var(--line)"/>`;
+    grid+=`<text x="${pad.l-8}" y="${y+4}" text-anchor="end" fill="var(--mute)" font-size="11">${fmt(v,0)}</text>`;
+  }
+
+  let bars='';
+  months.forEach((b,i)=>{
+    const cx=pad.l+slot*(i+0.5);
+    const h=Math.abs(b.net)/maxAbs*(innerH/2);
+    const y=b.net>=0?mid-h:mid;
+    const col=b.net>0?'var(--green)':b.net<0?'var(--red)':'var(--mute)';
+    bars+=`<rect x="${cx-bw/2}" y="${y}" width="${bw}" height="${Math.max(h,b.n?1.5:0)}" fill="${col}" rx="2"/>`;
+    if(b.n){
+      const lp=barLabelPos(y,h,b.net>=0,pad.t,H-pad.b);
+      const fill=lp.inside?'#fff':'var(--mute)';
+      const outline=lp.inside?' stroke="rgba(0,0,0,.55)" stroke-width="2.5" paint-order="stroke"':'';
+      bars+=`<text x="${cx}" y="${lp.y}" text-anchor="middle" fill="${fill}"${outline} font-size="10">${fmt(b.net,0)}</text>`;
+    }
+    // 月ラベル（多い場合は間引き）
+    const step=months.length>24?3:months.length>12?2:1;
+    if(i%step===0){
+      const [yy,mm]=b.k.split('-');
+      const lbl=mm==='01'||i===0?`${yy}/${mm}`:mm;
+      bars+=`<text x="${cx}" y="${H-26}" text-anchor="middle" fill="var(--mute)" font-size="11">${lbl}</text>`;
+    }
+  });
+
+  const wonM=months.filter(b=>b.net>0).length;
+  const lostM=months.filter(b=>b.net<0).length;
+  const bestM=months.reduce((a,b)=>b.net>a.net?b:a,months[0]);
+  const avg=months.filter(b=>b.n).reduce((s,b)=>s+b.net,0)/Math.max(months.filter(b=>b.n).length,1);
+
+  $('#byMonth').innerHTML=`
+  <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="height:300px">
+    ${grid}
+    <line x1="${pad.l}" y1="${mid}" x2="${W-pad.r}" y2="${mid}" stroke="var(--gold-dim)" stroke-width="1.5"/>
+    ${bars}
+  </svg>
+  <div class="legend">
+    <span><span class="dot" style="background:var(--green)"></span>勝ち越し ${wonM}ヶ月</span>
+    <span><span class="dot" style="background:var(--red)"></span>負け越し ${lostM}ヶ月</span>
+    <span>月平均 ${fmt(avg)} ${ccy()}</span>
+    <span>最高月 ${esc(bestM.k)}（${fmt(bestM.net,0)}）</span>
+  </div>`;
+}
+
+/* ===== 収益カレンダー ===== */
+// 日別集計（サーバー時刻基準の日付）: 'YYYY-MM-DD' -> {net,n,w,trades:[]}
+function dailyMap(){
+  const map={};
+  TRADES.forEach(t=>{
+    const d=t.close||t.open; if(!d)return;
+    const k=serverDayKey(d); // サーバー時刻の0:00〜23:59を1日とする
+    if(!map[k]) map[k]={net:0,n:0,w:0,trades:[]};
+    map[k].net+=t.net; map[k].n++; if(t.net>0)map[k].w++; map[k].trades.push(t);
+  });
+  return map;
+}
+let CAL={ym:null, sel:null}; // 表示中の年月, 選択中の日
+
+function renderCalendar(){
+  const map=dailyMap();
+  const keys=Object.keys(map).sort();
+  const wrap=$('#calendar');
+  if(!keys.length){
+    wrap.innerHTML='<div class="empty">日時データがありません</div>';
+    $('#calTitle').textContent='–';
+    $('#calDetail').innerHTML='';
+    return;
+  }
+  // 表示月の決定: 未設定 or データ範囲外なら最新データ月へ
+  const last=keys[keys.length-1].split('-');
+  const first=keys[0].split('-');
+  const dataYM=[+last[0],+last[1]-1];
+  const firstIdx=+first[0]*12+(+first[1]-1);
+  const lastIdx=+last[0]*12+(+last[1]-1);
+  if(!CAL.ym){
+    CAL.ym=dataYM.slice();
+  }else{
+    const curIdx=CAL.ym[0]*12+CAL.ym[1];
+    if(curIdx<firstIdx||curIdx>lastIdx) CAL.ym=dataYM.slice();
+  }
+
+  const [y,m]=CAL.ym;
+  $('#calTitle').textContent=`${y}年${m+1}月`;
+
+  // 前後ボタンの有効範囲（データのある最初/最後の月）
+  const curIdx=y*12+m;
+  $('#calPrev').disabled=curIdx<=firstIdx;
+  $('#calNext').disabled=curIdx>=lastIdx;
+
+  // グリッド構築（日曜始まり）
+  const dows=['日','月','火','水','木','金','土'];
+  const firstDay=new Date(y,m,1).getDay();
+  const daysInMonth=new Date(y,m+1,0).getDate();
+
+  // 表示中の月の累計を集計
+  let mNet=0,mProfit=0,mSwap=0,mComm=0,mN=0,mW=0,mTradeDays=0,mWinDays=0;
+  for(let day=1;day<=daysInMonth;day++){
+    const dk=`${y}-${String(m+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+    const dd=map[dk]; if(!dd)continue;
+    mTradeDays++; if(dd.net>0)mWinDays++;
+    dd.trades.forEach(t=>{
+      mNet+=t.net; mProfit+=t.profit||0; mSwap+=t.swap||0; mComm+=t.commission||0;
+      mN++; if(t.net>0)mW++;
+    });
+  }
+  // 月間サマリーバー
+  const sumColor=mNet>=0?'var(--green)':'var(--red)';
+  let summary=`<div class="calsum">`;
+  if(mN===0){
+    summary+=`<span class="cs-empty">この月の取引はありません</span>`;
+  }else{
+    summary+=`
+      <div class="cs-item cs-main">
+        <span class="cs-lbl">純損益</span>
+        <span class="cs-val" style="color:${sumColor}">${fmt(mNet)} ${ccy()}</span>
+      </div>
+      <div class="cs-item">
+        <span class="cs-lbl">総利益</span>
+        <span class="cs-val" style="color:var(--green)">+${fmt(mProfit>=0?mProfit:0,0)}</span>
+      </div>
+      <div class="cs-item">
+        <span class="cs-lbl">手数料・スワップ</span>
+        <span class="cs-val">${fmt(mComm+mSwap,0)}</span>
+      </div>
+      <div class="cs-item">
+        <span class="cs-lbl">取引数</span>
+        <span class="cs-val">${mN}件 / ${mTradeDays}日</span>
+      </div>
+      <div class="cs-item">
+        <span class="cs-lbl">勝率</span>
+        <span class="cs-val">${fmt(mW/mN*100,0)}%</span>
+      </div>
+      <div class="cs-item">
+        <span class="cs-lbl">勝ち越し日</span>
+        <span class="cs-val">${mWinDays} / ${mTradeDays}日</span>
+      </div>`;
+  }
+  summary+=`</div>`;
+
+  let html='<div class="calwrap">'+summary+'<div class="calgrid">';
+  dows.forEach((d,i)=>{
+    html+=`<div class="caldow ${i===0?'sun':i===6?'sat':''}">${d}</div>`;
+  });
+  // 先頭の空白
+  for(let i=0;i<firstDay;i++) html+='<div class="calcell empty-day"></div>';
+  for(let day=1;day<=daysInMonth;day++){
+    const k=`${y}-${String(m+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+    const d=map[k];
+    if(d){
+      const cls=d.net>0?'win':d.net<0?'loss':'';
+      const selCls=CAL.sel===k?'sel':'';
+      html+=`<div class="calcell has ${cls} ${selCls}" data-day="${k}">
+        <div class="cd">${day}</div>
+        <div class="cp">${fmt(d.net,0)}</div>
+        <div class="cn">${d.n}件</div>
+      </div>`;
+    }else{
+      html+=`<div class="calcell"><div class="cd">${day}</div></div>`;
+    }
+  }
+  html+='</div></div>';
+  wrap.innerHTML=html;
+
+  // 日付クリック → 詳細表示
+  wrap.querySelectorAll('.calcell.has').forEach(cell=>{
+    cell.onclick=()=>{
+      CAL.sel=CAL.sel===cell.dataset.day?null:cell.dataset.day;
+      renderCalendar();
+    };
+  });
+
+  // 選択日の詳細
+  const det=$('#calDetail');
+  if(CAL.sel && map[CAL.sel]){
+    const d=map[CAL.sel];
+    const fmtT=dt=>fmtServerTime(dt);
+    det.innerHTML=`
+      <div style="font-size:.84rem;margin-bottom:8px">
+        <b style="color:var(--gold)">${CAL.sel}</b> ・
+        ${d.n}件 ・ 勝率 ${fmt(d.w/d.n*100,0)}% ・
+        純損益 <b style="color:${d.net>=0?'var(--green)':'var(--red)'}">${fmt(d.net)} ${ccy()}</b>
+      </div>
+      <table><thead><tr><th>決済</th><th>通貨ペア</th><th>種別</th><th>ロット</th><th>純損益</th></tr></thead>
+      <tbody>${d.trades.slice().sort((a,b)=>(a.close||0)-(b.close||0)).map(t=>`
+        <tr><td>${fmtT(t.close)}</td><td>${esc(t.symbol)}</td>
+        <td><span class="tag ${t.type==='buy'?'win':'loss'}">${t.type==='buy'?'買':'売'}</span></td>
+        <td class="mono">${fmt(t.volume)}</td>
+        <td class="mono" style="color:${t.net>=0?'var(--green)':'var(--red)'}">${fmt(t.net)}</td></tr>
+      `).join('')}</tbody></table>`;
+  }else{
+    det.innerHTML='<div style="font-size:.78rem;color:var(--mute)">日付をタップするとその日の取引内訳を表示します</div>';
+  }
+}
+
+/* ===== 収益ヒートマップ（GitHub風・日別） ===== */
+function renderHeatmap(){
+  const map=dailyMap();
+  const keys=Object.keys(map).sort();
+  const wrap=$('#heatmap');
+  if(!keys.length){ wrap.innerHTML='<div class="empty">日時データがありません</div>'; return; }
+
+  // 表示範囲: 最初の取引週〜最後の取引週（日曜始まりの列）
+  const parse=k=>{const [y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d);};
+  let start=parse(keys[0]), end=parse(keys[keys.length-1]);
+  // 日曜始まりに丸める
+  start=new Date(start); start.setDate(start.getDate()-start.getDay());
+  end=new Date(end); end.setDate(end.getDate()+(6-end.getDay()));
+
+  // 損益の絶対値の最大（色の濃さスケール用、外れ値を抑えるため95パーセンタイル）
+  const nets=keys.map(k=>Math.abs(map[k].net)).sort((a,b)=>a-b);
+  const scale=nets.length?(nets[Math.floor(nets.length*0.95)]||nets[nets.length-1]||1):1;
+
+  // 色の決定
+  const cellColor=net=>{
+    if(net===0) return 'var(--panel2)';
+    const intensity=Math.min(1,Math.abs(net)/scale);
+    const a=0.2+intensity*0.75;
+    return net>0?`rgba(63,185,80,${a})`:`rgba(240,85,106,${a})`;
+  };
+
+  // 週ごとの列を生成
+  const cols=[];
+  const monthLabels=[];
+  let cur=new Date(start), colIdx=0, lastMonth=-1;
+  while(cur<=end){
+    const col=[];
+    const colMonth=cur.getMonth();
+    if(colMonth!==lastMonth){
+      monthLabels.push({idx:colIdx,label:`${colMonth+1}月`});
+      lastMonth=colMonth;
+    }
+    for(let dow=0;dow<7;dow++){
+      const k=`${cur.getFullYear()}-${String(cur.getMonth()+1).padStart(2,'0')}-${String(cur.getDate()).padStart(2,'0')}`;
+      col.push({k,d:map[k]||null});
+      cur.setDate(cur.getDate()+1);
+    }
+    cols.push(col);
+    colIdx++;
+  }
+
+  // 月ラベル行
+  let monthRow='<div class="hmmonths">';
+  let prev=0;
+  monthLabels.forEach((ml,i)=>{
+    const gap=ml.idx-prev;
+    monthRow+=`<span style="min-width:${gap*17}px;display:inline-block"></span><span>${ml.label}</span>`;
+    prev=ml.idx;
+  });
+  monthRow+='</div>';
+
+  let grid='<div class="hmgrid">';
+  cols.forEach(col=>{
+    grid+='<div class="hmcol">';
+    col.forEach(({k,d})=>{
+      if(d){
+        grid+=`<div class="hmcell has" data-day="${k}"
+          style="background:${cellColor(d.net)}"
+          title="${k} : ${fmt(d.net)} ${ccy()}（${d.n}件）"></div>`;
+      }else{
+        grid+=`<div class="hmcell" title="${k}"></div>`;
+      }
+    });
+    grid+='</div>';
+  });
+  grid+='</div>';
+
+  // 凡例
+  const legend=`<div class="hmlegend">
+    <span>損失</span>
+    <div class="hmcell" style="background:rgba(240,85,106,.9)"></div>
+    <div class="hmcell" style="background:rgba(240,85,106,.45)"></div>
+    <div class="hmcell" style="background:var(--panel2)"></div>
+    <div class="hmcell" style="background:rgba(63,185,80,.45)"></div>
+    <div class="hmcell" style="background:rgba(63,185,80,.9)"></div>
+    <span>利益</span>
+    <span style="margin-left:12px">色の濃さ＝損益の大きさ・マスにカーソルで詳細</span>
+  </div>`;
+
+  wrap.innerHTML=`<div class="hmwrap">${monthRow}${grid}</div>${legend}`;
+
+  // ヒートマップのマスをクリック → カレンダーでその月・日を選択
+  wrap.querySelectorAll('.hmcell.has').forEach(cell=>{
+    cell.onclick=()=>{
+      const [y,m]=cell.dataset.day.split('-').map(Number);
+      CAL.ym=[y,m-1]; CAL.sel=cell.dataset.day;
+      renderCalendar();
+      $('#calendar').scrollIntoView({behavior:'smooth',block:'center'});
+    };
+  });
+}
+
+/* ===== 通貨ペア別 ===== */
+function renderBySymbol(){
+  const map={};
+  TRADES.forEach(t=>{
+    const s=t.symbol||'(不明)';
+    if(!map[s]) map[s]={n:0,w:0,net:0};
+    map[s].n++; if(t.net>0)map[s].w++; map[s].net+=t.net;
+  });
+  const arr=Object.entries(map).map(([s,d])=>({s,...d})).sort((a,b)=>b.net-a.net);
+  if(!arr.length){ $('#bySymbol').innerHTML='<div class="empty">データなし</div>'; return; }
+  const maxAbs=Math.max(...arr.map(a=>Math.abs(a.net)),1);
+
+  $('#bySymbol').innerHTML=`<table>
+    <thead><tr><th>通貨ペア</th><th>取引</th><th>勝率</th><th>純損益</th><th></th></tr></thead>
+    <tbody>${arr.map(a=>{
+      const wr=a.n?a.w/a.n*100:0;
+      const w=Math.abs(a.net)/maxAbs*100;
+      const col=a.net>=0?'var(--green)':'var(--red)';
+      return `<tr>
+        <td>${esc(a.s)}</td>
+        <td class="mono">${a.n}</td>
+        <td class="mono">${fmt(wr,0)}%</td>
+        <td class="mono ${a.net>=0?'p':'l'}">${fmt(a.net)}</td>
+        <td style="width:120px"><span class="bar" style="width:${w}%;background:${col}"></span></td>
+      </tr>`;
+    }).join('')}</tbody></table>`;
+}
+
+/* ===== 曜日別 ===== */
+function renderByDay(){
+  const days=['日','月','火','水','木','金','土'];
+  const buck=days.map(()=>({net:0,n:0}));
+  TRADES.forEach(t=>{
+    const d=t.close||t.open; if(!d)return;
+    buck[d.getDay()].net+=t.net; buck[d.getDay()].n++;
+  });
+  const has=buck.some(b=>b.n>0);
+  if(!has){ $('#byDay').innerHTML='<div class="empty">日時データなし</div>'; return; }
+  const maxAbs=Math.max(...buck.map(b=>Math.abs(b.net)),1);
+  const W=440,H=200,pad={b:24,t:10};
+  const bw=W/7*0.6;
+  let bars='';
+  buck.forEach((b,i)=>{
+    const cx=W/7*(i+0.5);
+    const h=Math.abs(b.net)/maxAbs*((H-pad.b-pad.t)/2);
+    const mid=pad.t+(H-pad.b-pad.t)/2;
+    const y=b.net>=0?mid-h:mid;
+    const col=b.net>=0?'var(--green)':'var(--red)';
+    bars+=`<rect x="${cx-bw/2}" y="${y}" width="${bw}" height="${Math.max(h,b.n?1:0)}" fill="${col}" rx="2"/>`;
+    bars+=`<text x="${cx}" y="${H-8}" text-anchor="middle" fill="var(--mute)" font-size="12">${days[i]}</text>`;
+    if(b.n){
+      const lp=barLabelPos(y,h,b.net>=0,pad.t,H-pad.b);
+      const fill=lp.inside?'#fff':'var(--mute)';
+      const outline=lp.inside?' stroke="rgba(0,0,0,.55)" stroke-width="2.5" paint-order="stroke"':'';
+      bars+=`<text x="${cx}" y="${lp.y}" text-anchor="middle" fill="${fill}"${outline} font-size="10">${fmt(b.net,0)}</text>`;
+    }
+  });
+  const mid=pad.t+(H-pad.b-pad.t)/2;
+  $('#byDay').innerHTML=`<svg viewBox="0 0 ${W} ${H}">
+    <line x1="0" y1="${mid}" x2="${W}" y2="${mid}" stroke="var(--line)"/>
+    ${bars}</svg>`;
+}
+
+/* ===== 時間帯別（日本時間） ===== */
+function renderByHour(){
+  const shift=jstShift();
+  const note=$('#tzNote');
+  if(note) note.textContent=shift===0?'（変換なし）':`（レポート時刻 ${shift>0?'+':''}${shift}h）`;
+
+  const buck=Array.from({length:24},()=>({net:0,n:0}));
+  TRADES.forEach(t=>{
+    const d=toJst(t.open||t.close); if(!d)return;
+    const h=d.getHours();
+    buck[h].net+=t.net; buck[h].n++;
+  });
+  const has=buck.some(b=>b.n>0);
+  if(!has){ $('#byHour').innerHTML='<div class="empty">日時データなし</div>'; return; }
+  const maxAbs=Math.max(...buck.map(b=>Math.abs(b.net)),1);
+  const W=440,H=200,pad={b:24,t:10};
+  const slot=W/24, bw=slot*0.62, mid=pad.t+(H-pad.b-pad.t)/2;
+  let bars='';
+  buck.forEach((b,i)=>{
+    const cx=slot*(i+0.5);
+    const h=Math.abs(b.net)/maxAbs*((H-pad.b-pad.t)/2);
+    const y=b.net>=0?mid-h:mid;
+    const col=b.net>=0?'var(--green)':'var(--red)';
+    bars+=`<rect x="${cx-bw/2}" y="${y}" width="${bw}" height="${Math.max(h,b.n?1:0)}" fill="${col}" rx="1.5"/>`;
+    if(i%3===0) bars+=`<text x="${cx}" y="${H-8}" text-anchor="middle" fill="var(--mute)" font-size="11">${i}時</text>`;
+  });
+  $('#byHour').innerHTML=`<svg viewBox="0 0 ${W} ${H}">
+    <line x1="0" y1="${mid}" x2="${W}" y2="${mid}" stroke="var(--line)"/>
+    ${bars}</svg>
+    <div class="legend"><span>横軸は日本時間（JST）のエントリー時刻</span></div>`;
+}
+
+/* ===== 勝ち負け分布 ===== */
+function renderDist(){
+  const wins=TRADES.filter(t=>t.net>0).length;
+  const losses=TRADES.filter(t=>t.net<0).length;
+  const evens=TRADES.filter(t=>t.net===0).length;
+  const tot=TRADES.length||1;
+  // 連勝/連敗
+  let curStreak=0,maxWin=0,maxLoss=0;
+  sortedByClose().forEach(t=>{
+    if(t.net>0){ curStreak=curStreak>0?curStreak+1:1; maxWin=Math.max(maxWin,curStreak); }
+    else if(t.net<0){ curStreak=curStreak<0?curStreak-1:-1; maxLoss=Math.min(maxLoss,curStreak); }
+  });
+  // ドーナツ
+  const R=70,cx=90,cy=90,sw=26;
+  const segs=[{v:wins,c:'var(--green)'},{v:losses,c:'var(--red)'},{v:evens,c:'var(--mute)'}];
+  let off=0,circ=2*Math.PI*R,arcs='';
+  segs.forEach(s=>{
+    if(!s.v)return;
+    const len=s.v/tot*circ;
+    arcs+=`<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="${s.c}"
+      stroke-width="${sw}" stroke-dasharray="${len} ${circ-len}"
+      stroke-dashoffset="${-off}" transform="rotate(-90 ${cx} ${cy})"/>`;
+    off+=len;
+  });
+  $('#dist').innerHTML=`
+  <div style="display:flex;gap:24px;align-items:center;flex-wrap:wrap">
+    <svg width="180" height="180" viewBox="0 0 180 180">
+      ${arcs}
+      <text x="${cx}" y="${cy-4}" text-anchor="middle" fill="var(--ink)" font-size="22" font-weight="700">${fmt(wins/tot*100,0)}%</text>
+      <text x="${cx}" y="${cy+16}" text-anchor="middle" fill="var(--mute)" font-size="11">勝率</text>
+    </svg>
+    <div style="font-size:.85rem;line-height:2">
+      <div><span class="tag win">勝ち</span> ${wins} 回</div>
+      <div><span class="tag loss">負け</span> ${losses} 回</div>
+      ${evens?`<div><span class="tag">引分</span> ${evens} 回</div>`:''}
+      <div style="margin-top:8px;color:var(--mute);font-size:.8rem">
+        最大連勝 <b style="color:var(--green)">${maxWin}</b> ・
+        最大連敗 <b style="color:var(--red)">${Math.abs(maxLoss)}</b></div>
+    </div>
+  </div>`;
+}
+
+/* ===== 保有時間分析 ===== */
+// 秒数を可読文字列に
+function fmtDur(sec){
+  if(sec==null||isNaN(sec)) return '–';
+  sec=Math.round(sec);
+  if(sec<60) return sec+'秒';
+  const m=Math.floor(sec/60), h=Math.floor(m/60), d=Math.floor(h/24);
+  if(d>0) return d+'日'+(h%24)+'時間';
+  if(h>0) return h+'時間'+(m%60)+'分';
+  return m+'分';
+}
+function renderHoldTime(){
+  // open(エントリー) と close(エグジット) が両方そろう取引のみ対象
+  const withTime=TRADES.filter(t=>t.open&&t.close&&t.close>=t.open)
+    .map(t=>({...t,hold:(t.close-t.open)/1000})); // 秒
+  if(!withTime.length){
+    $('#holdTime').innerHTML='<div class="empty">保有時間を計算できる取引データがありません（エントリー/決済時刻が必要）</div>';
+    return;
+  }
+  // 保有時間帯のビン定義（上限秒, ラベル）
+  const bins=[
+    {max:300,        l:'〜5分'},
+    {max:1800,       l:'5〜30分'},
+    {max:3600,       l:'30分〜1時間'},
+    {max:14400,      l:'1〜4時間'},
+    {max:86400,      l:'4〜24時間'},
+    {max:259200,     l:'1〜3日'},
+    {max:Infinity,   l:'3日以上'},
+  ];
+  const buck=bins.map(b=>({...b,n:0,w:0,net:0}));
+  withTime.forEach(t=>{
+    const bi=bins.findIndex(b=>t.hold<=b.max);
+    const b=buck[bi<0?buck.length-1:bi];
+    b.n++; if(t.net>0)b.w++; b.net+=t.net;
+  });
+
+  // 統計値
+  const holds=withTime.map(t=>t.hold).sort((a,b)=>a-b);
+  const avg=holds.reduce((s,v)=>s+v,0)/holds.length;
+  const median=holds.length%2?holds[(holds.length-1)/2]
+    :(holds[holds.length/2-1]+holds[holds.length/2])/2;
+  const wins=withTime.filter(t=>t.net>0), losses=withTime.filter(t=>t.net<0);
+  const avgWinHold=wins.length?wins.reduce((s,t)=>s+t.hold,0)/wins.length:null;
+  const avgLossHold=losses.length?losses.reduce((s,t)=>s+t.hold,0)/losses.length:null;
+  const shortest=withTime.reduce((a,t)=>t.hold<a.hold?t:a,withTime[0]);
+  const longest=withTime.reduce((a,t)=>t.hold>a.hold?t:a,withTime[0]);
+
+  // 棒グラフ（保有時間帯 × 純損益、勝率も併記）
+  const maxAbs=Math.max(...buck.map(b=>Math.abs(b.net)),1);
+  const W=1000,H=260,pad={l:64,r:16,t:18,b:48};
+  const innerH=H-pad.t-pad.b, mid=pad.t+innerH/2;
+  const slot=(W-pad.l-pad.r)/buck.length, bw=Math.min(slot*0.5,70);
+  let grid='';
+  for(let g=-2;g<=2;g++){
+    const v=maxAbs*g/2, y=mid-(v/maxAbs)*(innerH/2);
+    grid+=`<line x1="${pad.l}" y1="${y}" x2="${W-pad.r}" y2="${y}" stroke="var(--line)"/>`;
+    grid+=`<text x="${pad.l-8}" y="${y+4}" text-anchor="end" fill="var(--mute)" font-size="11">${fmt(v,0)}</text>`;
+  }
+  let bars='';
+  buck.forEach((b,i)=>{
+    const cx=pad.l+slot*(i+0.5);
+    const h=Math.abs(b.net)/maxAbs*(innerH/2);
+    const y=b.net>=0?mid-h:mid;
+    const col=b.net>0?'var(--green)':b.net<0?'var(--red)':'var(--mute)';
+    bars+=`<rect x="${cx-bw/2}" y="${y}" width="${bw}" height="${Math.max(h,b.n?1.5:0)}" fill="${col}" rx="2"/>`;
+    if(b.n){
+      const lp=barLabelPos(y,h,b.net>=0,pad.t,H-pad.b);
+      const fill=lp.inside?'#fff':'var(--mute)';
+      const outline=lp.inside?' stroke="rgba(0,0,0,.55)" stroke-width="2.5" paint-order="stroke"':'';
+      bars+=`<text x="${cx}" y="${lp.y}" text-anchor="middle" fill="${fill}"${outline} font-size="10">${fmt(b.net,0)}</text>`;
+      bars+=`<text x="${cx}" y="${H-pad.b+16}" text-anchor="middle" fill="var(--ink)" font-size="11">${b.l}</text>`;
+      bars+=`<text x="${cx}" y="${H-pad.b+31}" text-anchor="middle" fill="var(--mute)" font-size="10">${b.n}件 勝率${fmt(b.n?b.w/b.n*100:0,0)}%</text>`;
+    }else{
+      bars+=`<text x="${cx}" y="${H-pad.b+16}" text-anchor="middle" fill="var(--line)" font-size="11">${b.l}</text>`;
+    }
+  });
+
+  const stat=(lbl,val,sub)=>`
+    <div class="kpi"><div class="lbl">${lbl}</div>
+      <div class="val" style="font-size:1.15rem">${val}</div>
+      <div class="ex">${sub||''}</div></div>`;
+
+  $('#holdTime').innerHTML=`
+  <div class="kpis" style="margin-bottom:18px">
+    ${stat('平均保有時間',fmtDur(avg))}
+    ${stat('中央値',fmtDur(median))}
+    ${stat('勝ちトレード平均',avgWinHold!=null?fmtDur(avgWinHold):'–','利益が出た取引')}
+    ${stat('負けトレード平均',avgLossHold!=null?fmtDur(avgLossHold):'–','損失が出た取引')}
+    ${stat('最短',fmtDur(shortest.hold),esc(shortest.symbol))}
+    ${stat('最長',fmtDur(longest.hold),esc(longest.symbol))}
+  </div>
+  <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="height:260px">
+    ${grid}
+    <line x1="${pad.l}" y1="${mid}" x2="${W-pad.r}" y2="${mid}" stroke="var(--gold-dim)" stroke-width="1.5"/>
+    ${bars}
+  </svg>
+  <div class="legend">
+    <span>保有時間帯ごとの純損益（${withTime.length}件が対象${
+      withTime.length<TRADES.length?` / 時刻不明 ${TRADES.length-withTime.length}件は除外`:''}）</span>
+  </div>`;
+}
+
+/* ===== 連敗時の挙動 ===== */
+function renderStreak(){
+  const seq=sortedByClose(); // 決済時刻順
+  if(seq.length<2){
+    $('#streak').innerHTML='<div class="empty">分析するには取引が足りません</div>';
+    return;
+  }
+  // 連敗ストリークを抽出（net<0が連続）
+  const streaks=[]; // {trades:[], len, loss}
+  let cur=[];
+  seq.forEach(t=>{
+    if(t.net<0){ cur.push(t); }
+    else{ if(cur.length)streaks.push(cur); cur=[]; }
+  });
+  if(cur.length) streaks.push(cur);
+
+  if(!streaks.length){
+    $('#streak').innerHTML='<div class="empty">連敗（負けが連続した区間）がありません。素晴らしい成績です。</div>';
+    return;
+  }
+
+  // 各種統計
+  const lens=streaks.map(s=>s.length);
+  const maxLen=Math.max(...lens);
+  const avgLen=lens.reduce((a,b)=>a+b,0)/lens.length;
+  const worstStreak=streaks.reduce((a,s)=>{
+    const loss=s.reduce((x,t)=>x+t.net,0);
+    return loss<a.loss?{s,loss}:a;
+  },{s:streaks[0],loss:Infinity});
+
+  // 連敗中のロット推移：各連敗内で「2連敗目以降ロットを上げたか」を判定
+  let raiseCount=0, raiseTotal=0;
+  streaks.forEach(s=>{
+    for(let i=1;i<s.length;i++){
+      raiseTotal++;
+      if(s[i].volume>s[i-1].volume+1e-9) raiseCount++;
+    }
+  });
+  const raisePct=raiseTotal?raiseCount/raiseTotal*100:0;
+
+  // 連敗が深まるほどロットを上げる傾向か：連敗の深さ別の平均ロット
+  const depthVol={}; // depth(1始まり) -> {sum,n}
+  streaks.forEach(s=>{
+    s.forEach((t,i)=>{
+      const d=i+1;
+      if(!depthVol[d]) depthVol[d]={sum:0,n:0};
+      depthVol[d].sum+=t.volume; depthVol[d].n++;
+    });
+  });
+
+  // 連敗「直後」の1トレードの成績（リベンジトレード傾向）
+  // = 各連敗ストリークの次に来たトレード（seqで連敗最後の次）
+  const afterTrades=[];
+  let idx=0;
+  // streakの最後の取引のseq内インデックスを辿る
+  {
+    let i=0;
+    while(i<seq.length){
+      if(seq[i].net<0){
+        let j=i;
+        while(j<seq.length&&seq[j].net<0) j++;
+        // j が連敗直後のトレード
+        if(j<seq.length && (j-i)>=2) afterTrades.push(seq[j]); // 2連敗以上の直後のみ
+        i=j;
+      }else i++;
+    }
+  }
+  const afterWins=afterTrades.filter(t=>t.net>0).length;
+  const afterNet=afterTrades.reduce((s,t)=>s+t.net,0);
+
+  // 連敗の深さ分布グラフ
+  const maxD=maxLen;
+  const distArr=[];
+  for(let d=1;d<=maxD;d++) distArr.push(streaks.filter(s=>s.length>=d).length);
+  const W=1000,H=200,pad={l:50,r:16,t:16,b:40};
+  const innerH=H-pad.t-pad.b;
+  const slot=(W-pad.l-pad.r)/Math.max(maxD,1), bw=Math.min(slot*0.55,60);
+  const maxCnt=Math.max(...distArr,1);
+  let bars='';
+  distArr.forEach((c,i)=>{
+    const d=i+1;
+    const cx=pad.l+slot*(i+0.5);
+    const h=c/maxCnt*innerH;
+    const y=pad.t+innerH-h;
+    bars+=`<rect x="${cx-bw/2}" y="${y}" width="${bw}" height="${h}" fill="var(--red)" opacity="${0.4+0.5*(i/Math.max(maxD-1,1))}" rx="2"/>`;
+    bars+=`<text x="${cx}" y="${y-5}" text-anchor="middle" fill="var(--mute)" font-size="10">${c}</text>`;
+    bars+=`<text x="${cx}" y="${H-22}" text-anchor="middle" fill="var(--ink)" font-size="11">${d}連敗</text>`;
+    // 深さ別の平均ロット
+    if(depthVol[d]) bars+=`<text x="${cx}" y="${H-8}" text-anchor="middle" fill="var(--mute)" font-size="9">${fmt(depthVol[d].sum/depthVol[d].n,2)}lot</text>`;
+  });
+
+  const stat=(lbl,val,sub,cls)=>`
+    <div class="kpi ${cls||''}"><div class="lbl">${lbl}</div>
+      <div class="val" style="font-size:1.15rem">${val}</div>
+      <div class="ex">${sub||''}</div></div>`;
+
+  // ロット増加傾向の評価コメント
+  let raiseMsg;
+  if(raiseTotal===0) raiseMsg='連敗中の追加トレードなし';
+  else if(raisePct>=50) raiseMsg='⚠ 連敗中にロットを上げる傾向';
+  else if(raisePct<=20) raiseMsg='ロットは概ね一定〜縮小';
+  else raiseMsg='ロットはほぼ一定';
+
+  $('#streak').innerHTML=`
+  <div class="kpis" style="margin-bottom:18px">
+    ${stat('連敗の回数',streaks.length+'回','負けが2回以上続いた区間も含む')}
+    ${stat('最大連敗',maxLen+'連敗','',maxLen>=5?'neg':'')}
+    ${stat('平均連敗の長さ',fmt(avgLen,1)+'連敗')}
+    ${stat('最悪の連敗',fmt(worstStreak.loss,0)+' '+ccy(),worstStreak.s.length+'連敗で記録','neg')}
+    ${stat('連敗中のロット増加',fmt(raisePct,0)+'%',raiseMsg,raisePct>=50?'neg':'')}
+    ${stat('連敗（2+）直後の勝率',afterTrades.length?fmt(afterWins/afterTrades.length*100,0)+'%':'–',
+       afterTrades.length?`${afterTrades.length}回中 純損益${fmt(afterNet,0)}`:'対象なし',
+       afterTrades.length&&afterWins/afterTrades.length<0.4?'neg':'')}
+  </div>
+  <div style="font-size:.82rem;color:var(--mute);margin-bottom:8px">連敗の深さ分布（何連敗まで到達したか）と、その深さでの平均ロット</div>
+  <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="height:200px">
+    <line x1="${pad.l}" y1="${pad.t+innerH}" x2="${W-pad.r}" y2="${pad.t+innerH}" stroke="var(--line)"/>
+    ${bars}
+  </svg>
+  <div class="legend"><span>「3連敗」の本数は3回以上連敗した区間の数。棒が右に伸びるほど深い連敗があったことを示します</span></div>`;
+}
+
+/* ===== 曜日 × 時間帯 ヒートマップ ===== */
+function renderDowHour(){
+  // [曜日0-6][時間帯バケット] の集計。時間帯は3時間刻み×8
+  const HB=8; // 0-2,3-5,...,21-23
+  const grid=Array.from({length:7},()=>Array.from({length:HB},()=>({net:0,n:0,w:0})));
+  TRADES.forEach(t=>{
+    const d=toJst(t.open||t.close); if(!d)return; // JST変換（曜日・時刻ともシフト後の値）
+    const dow=d.getDay();
+    const hb=Math.floor(d.getHours()/3);
+    grid[dow][hb].net+=t.net; grid[dow][hb].n++; if(t.net>0)grid[dow][hb].w++;
+  });
+  const hasData=grid.some(r=>r.some(c=>c.n>0));
+  if(!hasData){ $('#dowHour').innerHTML='<div class="empty">日時データがありません</div>'; return; }
+
+  // 色スケール（純損益の絶対値、95パーセンタイル基準）
+  const nets=[];
+  grid.forEach(r=>r.forEach(c=>{ if(c.n)nets.push(Math.abs(c.net)); }));
+  nets.sort((a,b)=>a-b);
+  const scale=nets.length?(nets[Math.floor(nets.length*0.95)]||nets[nets.length-1]||1):1;
+  const cellColor=(c)=>{
+    if(!c.n) return 'var(--panel2)';
+    if(c.net===0) return 'rgba(139,151,166,.25)';
+    const inten=Math.min(1,Math.abs(c.net)/scale);
+    const a=0.18+inten*0.78;
+    return c.net>0?`rgba(63,185,80,${a})`:`rgba(240,85,106,${a})`;
+  };
+
+  const days=['日','月','火','水','木','金','土'];
+  const hLabels=['0-2','3-5','6-8','9-11','12-14','15-17','18-20','21-23'];
+  // テーブルで描画（行=曜日, 列=時間帯）
+  let html='<div style="overflow-x:auto"><table class="dhtable"><thead><tr><th></th>'+
+    hLabels.map(l=>`<th>${l}</th>`).join('')+'</tr></thead><tbody>';
+  grid.forEach((row,dow)=>{
+    const dcls=dow===0?'sun':dow===6?'sat':'';
+    html+=`<tr><td class="dhday ${dcls}">${days[dow]}</td>`;
+    row.forEach(c=>{
+      const title=c.n?`${fmt(c.net)} ${ccy()}（${c.n}件・勝率${fmt(c.w/c.n*100||0,0)}%）`:'取引なし';
+      const txt=c.n?fmt(c.net,0):'';
+      const strong=c.n&&Math.abs(c.net)/scale>0.5;
+      const tcol=strong?'#fff':'var(--mute)';
+      html+=`<td class="dhcell${strong?' dh-strong':''}" style="background:${cellColor(c)};color:${tcol}" title="${title}">${txt}<span class="dhn">${c.n||''}</span></td>`;
+    });
+    html+='</tr>';
+  });
+  html+='</tbody></table></div>';
+
+  // 行・列の合計から最良/最悪スロットを算出
+  let best={net:-Infinity}, worst={net:Infinity};
+  grid.forEach((row,dow)=>row.forEach((c,hb)=>{
+    if(!c.n)return;
+    if(c.net>best.net) best={net:c.net,dow,hb,n:c.n};
+    if(c.net<worst.net) worst={net:c.net,dow,hb,n:c.n};
+  }));
+  const slotName=s=>`${days[s.dow]}曜 ${hLabels[s.hb]}時`;
+
+  $('#dowHour').innerHTML=html+`
+  <div class="legend" style="margin-top:12px">
+    <span>🟢 最も稼げた枠：<b style="color:var(--green)">${slotName(best)}</b>（${fmt(best.net,0)}・${best.n}件）</span>
+    <span>🔴 最も負けた枠：<b style="color:var(--red)">${slotName(worst)}</b>（${fmt(worst.net,0)}・${worst.n}件）</span>
+  </div>
+  <div class="legend"><span>セルの数字＝純損益、右下の小さい数字＝取引件数。色が濃いほど損益が大きい。時刻は日本時間</span></div>`;
+}
+
+/* ===== 取引一覧（ソート可能） ===== */
+let sortKey='close',sortDir=-1;
+function renderTrades(){
+  const cols=[
+    {k:'close',l:'決済日時',type:'date'},
+    {k:'symbol',l:'通貨ペア',type:'str'},
+    {k:'type',l:'種別',type:'str'},
+    {k:'volume',l:'ロット',type:'num'},
+    {k:'hold',l:'保有時間',type:'num'},
+    {k:'profit',l:'損益',type:'num'},
+    {k:'swap',l:'スワップ',type:'num'},
+    {k:'commission',l:'手数料',type:'num'},
+    {k:'net',l:'純損益',type:'num'},
+  ];
+  // 保有時間（秒）を付与
+  const withHold=TRADES.map(t=>({
+    ...t,
+    hold:(t.open&&t.close&&t.close>=t.open)?(t.close-t.open)/1000:null
+  }));
+  const sorted=withHold.sort((a,b)=>{
+    let va=a[sortKey],vb=b[sortKey];
+    if(va instanceof Date) va=va.getTime();
+    if(vb instanceof Date) vb=vb.getTime();
+    if(va==null) va=-Infinity; if(vb==null) vb=-Infinity;
+    if(typeof va==='string') return sortDir*va.localeCompare(vb);
+    return sortDir*(va-vb);
+  });
+  const fmtDate=raw=>fmtServerDateTime(raw);
+
+  $('#trades').innerHTML=`<table>
+    <thead><tr>${cols.map(c=>{
+      const arr=c.k===sortKey?(sortDir<0?' ▾':' ▴'):'';
+      return `<th data-k="${c.k}">${c.l}${arr}</th>`;
+    }).join('')}</tr></thead>
+    <tbody>${sorted.map(t=>`<tr>
+      <td>${fmtDate(t.close)}</td>
+      <td>${esc(t.symbol)}</td>
+      <td><span class="tag ${t.type==='buy'?'win':'loss'}">${t.type==='buy'?'買':'売'}</span></td>
+      <td class="mono">${fmt(t.volume)}</td>
+      <td class="mono">${t.hold!=null?fmtDur(t.hold):'–'}</td>
+      <td class="mono ${t.profit>=0?'p':'l'}">${fmt(t.profit)}</td>
+      <td class="mono ${t.swap>=0?'':'l'}">${fmt(t.swap)}</td>
+      <td class="mono ${t.commission>=0?'':'l'}">${fmt(t.commission)}</td>
+      <td class="mono ${t.net>=0?'p':'l'}"><b>${fmt(t.net)}</b></td>
+    </tr>`).join('')}</tbody></table>`;
+
+  $('#trades').querySelectorAll('th').forEach(th=>{
+    th.addEventListener('click',()=>{
+      const k=th.dataset.k;
+      if(k===sortKey) sortDir*=-1; else { sortKey=k; sortDir=-1; }
+      renderTrades();
+    });
+  });
+}
+
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>(
+  {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+</script>
+</body>
+</html>
